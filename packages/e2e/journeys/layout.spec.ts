@@ -53,8 +53,9 @@ const PHONES = [
 /**
  * Nicknames as long as allowed (`NICKNAME_MAX_LENGTH`), of the widest letter and with no space: the compact banner's
  * sentence names the opponent, and such a nickname is wider than the banner's text at phone width in any font, so the
- * banner only fits its place when it cuts the nickname on one line (ADR-0110). Both are W's, since the dice decide which
- * player goes away; the last letter tells them apart.
+ * banner only fits its place when it cuts the nickname on one line (ADR-0110). The battle's heading, status, feedback and
+ * dialog break it instead (ADR-0126, #55). Both are W's, since the dice decide which player goes away or waits for the
+ * other's turn; the last letter tells them apart.
  */
 const LONGEST_NICKNAMES = ['WWWWWWWWWWWWWWWWWWWW', 'WWWWWWWWWWWWWWWWWWWM'] as const;
 
@@ -199,6 +200,28 @@ for (const viewport of PHONES) {
     await expectInView(page.getByRole('button', { name: PRESENCE_TEXT.pause }), '"Pause match"');
     await expectInView(fire, '"Fire" with the match running');
     await expect(fire).not.toHaveAttribute('aria-disabled');
+  });
+}
+
+for (const viewport of PHONES) {
+  const { width, height } = viewport;
+  test(`the opponent's turn at ${String(width)}×${String(height)}`, async ({ openPlayer, skipServerClock }) => {
+    const options: BrowserContextOptions = { viewport, isMobile: true, hasTouch: true };
+    const [creatorName, joinerName] = LONGEST_NICKNAMES;
+    const creator = await openPlayer(creatorName, options);
+    const joiner = await openPlayer(joinerName, options);
+    await startBattle(creator, joiner, skipServerClock);
+    // The dice pick the shooter: the other page shows the opponent's turn, so both pages cover it whoever starts.
+    const shooter = await firstShooter([creator, joiner]);
+    const waiter = shooter === creator ? joiner : creator;
+    await expect(turnTimer(waiter.page)).toBeVisible();
+
+    // The heading breaks a nickname too wide for the screen, and still names the opponent whole for assistive technologies.
+    await expect(mainHeading(waiter.page)).toHaveText(BATTLE_TEXT.opponentTurn(shooter.nickname));
+    await expect(mainHeading(waiter.page)).toHaveAccessibleName(BATTLE_TEXT.opponentTurn(shooter.nickname));
+    await expectNoHorizontalScroll(waiter.page, "battle, the opponent's turn");
+    await expectNoHorizontalScroll(shooter.page, 'battle, your turn');
+    await expectInView(turnTimer(waiter.page), "the turn timer on the opponent's turn");
   });
 }
 
