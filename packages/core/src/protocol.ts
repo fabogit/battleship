@@ -62,8 +62,7 @@ export const ERROR_CODES = {
   NOT_YOUR_TURN: 'NOT_YOUR_TURN',
   /**
    * A command the sender may not send now: `SET_PAUSED` while the opponent is connected, a seat command from a socket
-   * without a seat, joining the room the socket already sits in, or a command whose room logic has not landed yet
-   * (ADR-0046).
+   * without a seat, or joining the room the socket already sits in.
    */
   NOT_ALLOWED: 'NOT_ALLOWED',
   /**

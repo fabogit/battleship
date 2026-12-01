@@ -210,6 +210,14 @@ The end of a match in which both players are AFK; it has no winner.
 What each player picks at game over: `SAME_RULES` ("Play again"), `CHANGE_RULES` ("Change rules") or `LEAVE`. The first two are kept, and may change, until both players have chosen while both are connected; `CHANGE_RULES` wins over `SAME_RULES`. `LEAVE` frees the seat at once.
 _Avoid_: replay
 
+**Leave guard**:
+The client's check before the room page is left ([ADR-0117](docs/adr/0117-leave-guard.md), [ADR-0126](docs/adr/0126-leaving-the-page-at-game-over.md), `leave-guard.ts`): the header's link home, the browser's Back button, "Leave room" at game over and another room's link in the same tab all pass through it. During the match it asks to surrender first; at game over it sends `LEAVE_ROOM` without asking, which is the `LEAVE` rematch choice, and goes on after the ack or `ACK_TIMEOUT_MS`. If that `LEAVE_ROOM` gets no answer, the page goes home all the same and forgets the room's session, so the seat reads as away, as after a closed tab. Closing the tab or reloading is no navigation: the guard does not run.
+_Avoid_: exit prompt, leave dialog
+
+**Last result**:
+The line on the waiting screen that keeps the finished match readable for the player left behind after an opponent left at game over: "You won the last match.", "You lost the last match." or "The last match was abandoned.", then the reason ([ADR-0126](docs/adr/0126-leaving-the-page-at-game-over.md), `lobby.text.ts`).
+_Avoid_: match summary, scoreboard
+
 ### Protocol
 
 **Snapshot**:

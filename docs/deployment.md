@@ -23,6 +23,27 @@ Verified against Render documentation, then measured on the deployed service (#8
 
 - If no client is connected, the service spins down after 15 minutes and loses every room. A room nobody sits in closes sooner anyway: its forfeits and the game-over TTL remove it within `DISCONNECT_FORFEIT_MS + GAME_OVER_TTL_MS` (5 minutes, [Server: Room lifecycle](server.md#room-lifecycle)). A waiting room closes after `WAITING_TTL_MS` (10 minutes) even with its creator connected, and a room in rules negotiation `NEGOTIATION_TTL_MS` (10 minutes) after the join unless both players confirm; their open sockets keep the service awake meanwhile.
 
+## Deploy triggers
+
+The two hosts deploy on different rules (checked in both dashboards, 2026-11-30):
+
+| Host             | Trigger                                                                                                                         | Waits for the checks?                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare Pages | every commit to `main` (build watch paths `*`; no deploy hooks)                                                                 | No: it deploys about a minute after the push, before `ci` and `e2e` end.                                                                      |
+| Render           | a commit to `main` that touches its build filters (server, core and the root files), with Auto-Deploy on "After CI Checks Pass" | **Yes**: only after all of the repository's CI checks pass, and not at all if one fails ([Render: Deploys](https://render.com/docs/deploys)). |
+
+- **The consequence:** a red `main` after a server or core change leaves the two hosts on different versions: the client is new, the server is the one before. After a protocol bump every page is then refused ("Refused by the server: this page is out of date", [ADR-0118](adr/0118-protocol-version-7.md)); without a bump, a new client talks to an old server and nothing says so. The ruleset requires `ci` and `e2e` but not up-to-date branches, so `main` can turn red from two pull requests that merge cleanly and conflict in behaviour, not only from a flaky test.
+- **What happened (M4):** #148 merged as 31bc6db (protocol 8) on 2026-11-25 at 03:40 UTC. Pages deployed at 03:41; `e2e` failed at 03:44 on a flaky journey; Render skipped the deploy. Every page was refused by the protocol 7 server until the maintainer deployed Render by hand on 2026-11-29 at 13:50 UTC, about 4 days 10 hours later. Nobody noticed before the post-merge check.
+- **Recovery:** after a merge that touches server or core, wait for `main`'s `ci` and `e2e` to turn green, then check that Render deployed ([Smoke check](#smoke-check-after-a-merge)). If it has not shortly after the run turned green, open the service on Render → **Manual Deploy** → **"Deploy latest commit"**. Never "Deploy a specific commit": Render's documentation says it turns auto-deploys off, and "Deploy latest commit" does not. A re-run of the failed job is not the recovery: no failed run on `main` has ever been re-run, so whether Render then deploys is not observed.
+- **Guard still open:** making Pages wait for CI as well, so that both hosts follow the same rule, is [#151](https://github.com/fabogit/battleship/issues/151) (M5).
+
+### Smoke check after a merge
+
+After every merge to `main` that touches `packages/server`, `packages/core` or the root files, check both:
+
+- `main`'s `ci` and `e2e` are green: Render deploys the server only then.
+- `pnpm --filter @battleship/server echo <url>` ([Protocol: Client → server](protocol.md#client--server)) shows the new server: its ack carries the server's `protocolVersion`, the new one after a bump. Without a bump the version cannot tell the two servers apart: read `uptime` from `GET <url>/health` instead, which must be lower than the time since the merge (the service also restarts after a spin-down, so a low `uptime` alone is not proof; compare it with the deploy in Render's log).
+
 ## Environment variables
 
 Everything each host needs, in one place. A value set in a dashboard applies to the next build or deploy only: Render redeploys to pick up a change, Cloudflare Pages uses it from the next build (retry the latest deployment to apply it at once).
@@ -84,7 +105,7 @@ Set in **Settings → Variables and Secrets**, as plain text, in **both** the Pr
   ```
   (`...` selects the package plus its workspace dependencies, so the server build never installs Angular: the log's `Scope:` line counts 2 projects, the server and core, out of every project in the workspace, root included; `2 of 5 workspace projects` since `packages/e2e`.) Render's image ships `pnpm` and honours `packageManager` (the log prints `11.21.0`); `corepack enable` fails there because `/usr/bin` is read-only. Node comes from `.nvmrc`.
 - **Start command:** `node packages/server/dist/index.js`
-- **Service settings:** region Frankfurt; health check path `/health` (its request logs are silenced below `warn` unless `LOG_LEVEL` is `debug` or `trace`, since Render polls it every few seconds); auto-deploy from `main`; build filters limited to `packages/server/**`, `packages/core/**` and the root workspace files, so client-only commits do not restart the server and drop live matches.
+- **Service settings:** region Frankfurt; health check path `/health` (its request logs are silenced below `warn` unless `LOG_LEVEL` is `debug` or `trace`, since Render polls it every few seconds); auto-deploy from `main` once the repository's CI checks pass ([Deploy triggers](#deploy-triggers)); build filters limited to `packages/server/**`, `packages/core/**` and the root workspace files, so client-only commits do not restart the server and drop live matches.
 - **Environment:** see [Environment variables › Render](#render-service-battleship-server). A missing or malformed value fails the startup, with an error that points to `packages/server/.env.example` for local runs.
 - **`GET /health`** → `200 { status: "ok", uptime: number }` (`HealthResponse` in `core/protocol.ts`).
 - **CORS:** configured twice — `@fastify/cors` for HTTP routes and the `cors` option of the Socket.io server. Both apply the same origin matcher to `ALLOWED_ORIGINS`, so the policy does not depend on hook order. A foreign `Origin` is rejected outright: `403` on HTTP (an `onRequest` hook, before any route) and a refused Socket.io handshake (`allowRequest`), since CORS headers alone do not stop WebSocket upgrades ([D21](adr/0021-origin-policy.md)).
@@ -93,6 +114,7 @@ Set in **Settings → Variables and Secrets**, as plain text, in **both** the Pr
 ## Frontend (Cloudflare Pages)
 
 - **Root directory:** repository root.
+- **Trigger:** every commit to `main`, built about a minute after the push; it does not wait for the checks, so it can run ahead of a red `main` ([Deploy triggers](#deploy-triggers)).
 - **Build command:**
   ```bash
   corepack pnpm --version && corepack pnpm install --frozen-lockfile --filter @battleship/client... && corepack pnpm --filter @battleship/client... build
