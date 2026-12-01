@@ -549,9 +549,11 @@ describe('rematch logs', () => {
     await drop(p2, roomId, SEATS.P2);
     await choose(p1, REMATCH_CHOICES.SAME_RULES);
     expect(rooms.get(roomId)?.phase).toBe(ROOM_PHASES.GAME_OVER);
+    // Only the lines after the mark count: `finishedMatch` already logged `PLACEMENT` for this room.
+    const mark = lines.length;
     await player(sessions.P2);
     await vi.waitFor(() => {
-      expect(lines).toContainEqual(
+      expect(lines.slice(mark)).toContainEqual(
         expect.objectContaining({ msg: 'Room phase changed', roomId, phase: ROOM_PHASES.PLACEMENT }),
       );
     });

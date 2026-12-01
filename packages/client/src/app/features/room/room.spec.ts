@@ -1052,6 +1052,20 @@ describe('Room', () => {
       expect(document.activeElement?.tagName).toBe('H1');
     });
 
+    it('leaves focus alone when the rules screen gives way to placement: only the end of the match moves it', async () => {
+      await receive(negotiationSnapshot(ROOM_ID));
+      await vi.waitFor(() => {
+        expect(document.activeElement?.tagName).toBe('H1');
+      });
+      (document.activeElement as HTMLElement).blur();
+
+      await receive(placementSnapshot(ROOM_ID));
+      await harness.fixture.whenStable();
+
+      expect(heading()).toBe(PLACEMENT_TEXT.heading);
+      expect(document.activeElement).toBe(document.body);
+    });
+
     it('opens the rules screen of a CHANGE_RULES rematch with nobody confirmed and no changed-rules notice', async () => {
       await receive(negotiationSnapshot(ROOM_ID, { rulesVersion: 0 }));
 

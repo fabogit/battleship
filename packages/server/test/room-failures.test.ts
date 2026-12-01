@@ -3,6 +3,7 @@ import {
   DEFAULT_RULES,
   ERROR_CODES,
   NEGOTIATION_TTL_MS,
+  REMATCH_CHOICES,
   ROOM_CLOSED_REASONS,
   ROOM_PHASES,
   SEATS,
@@ -30,6 +31,7 @@ import {
   stop,
   type Player,
   type SeatedPlayers,
+  type StartedMatch,
 } from './socket-harness.js';
 
 // A failure in room logic stays in its room (#123, ADR-0104). Each fault is injected by spying on the test server's
@@ -95,6 +97,37 @@ function failAfterStore(field: keyof RoomState): void {
     const result = dispatch(roomId, command, now);
     return result.ok ? { ...result, state: faulty(result.state, field) } : result;
   });
+}
+
+/**
+ * Makes the next `RoomManager.chooseRematch` store its room as usual, then hand the caller a copy whose `field` throws.
+ * @param field The field that throws.
+ */
+function failRematchAfterStore(field: keyof RoomState): void {
+  const chooseRematch = rooms.chooseRematch.bind(rooms);
+  vi.spyOn(rooms, 'chooseRematch').mockImplementationOnce((roomId, seat, choice, now) => {
+    const result = chooseRematch(roomId, seat, choice, now);
+    // A proxy keeps the result's own type, which a spread of its two accepted shapes would lose.
+    return result.ok
+      ? new Proxy(result, {
+          get: (target, key, receiver) =>
+            key === 'state' ? faulty(target.state, field) : (Reflect.get(target, key, receiver) as unknown),
+        })
+      : result;
+  });
+}
+
+/**
+ * Two players whose match P2 surrendered, with the game-over snapshots read, so a rematch choice is allowed.
+ * @returns The match.
+ */
+async function finishedMatch(): Promise<StartedMatch> {
+  const match = await startedMatch();
+  expect(await send(match.p2, CLIENT_EVENTS.SURRENDER, {})).toEqual({ ok: true });
+  for (const { inbox } of [match.p1, match.p2]) {
+    expect((await inbox.state()).phase).toBe(ROOM_PHASES.GAME_OVER);
+  }
+  return match;
 }
 
 /**
@@ -203,6 +236,24 @@ describe('a command whose transition throws', () => {
     // The socket still holds its seat: a seated command goes through, and both players see it.
     expect(await send(p2, CLIENT_EVENTS.CONFIRM_RULES, { rulesVersion: 0 })).toEqual({ ok: true });
     expect((await p1.inbox.state()).hasConfirmedRules.opponent).toBe(true);
+  });
+
+  it('is refused for REMATCH_CHOICE too, keeping the room as it was', async () => {
+    await startLogged();
+    const { p1, p2, roomId } = await finishedMatch();
+    const before = rooms.get(roomId);
+    vi.spyOn(rooms, 'chooseRematch').mockImplementationOnce(fault);
+
+    expect(await send(p2, CLIENT_EVENTS.REMATCH_CHOICE, { choice: REMATCH_CHOICES.SAME_RULES })).toEqual({
+      ok: false,
+      error: ERROR_CODES.SERVER_ERROR,
+    });
+
+    expect(rooms.get(roomId)).toBe(before);
+    expectLoggedFailure('Command failed', { roomId, event: CLIENT_EVENTS.REMATCH_CHOICE });
+    // Nothing was half-applied: the same choice goes through once the fault is gone, and both players see it.
+    expect(await send(p2, CLIENT_EVENTS.REMATCH_CHOICE, { choice: REMATCH_CHOICES.SAME_RULES })).toEqual({ ok: true });
+    expect((await p1.inbox.state()).gameOver?.rematch.opponent).toBe(REMATCH_CHOICES.SAME_RULES);
   });
 });
 
@@ -332,6 +383,22 @@ describe('a failure after a command stored its change', () => {
 
     await expectClosed(failing.roomId, [failing.p1, failing.p2]);
     expectLoggedFailure('Room failed', { roomId: failing.roomId, event: CLIENT_EVENTS.UPDATE_RULES });
+    await expectToPlay(other);
+  });
+
+  it('closes the room a REMATCH_CHOICE stored when its STATE projection throws, after the ack', async () => {
+    await startLogged();
+    const failing = await finishedMatch();
+    const other = await placingPlayers();
+    failRematchAfterStore('players');
+
+    // The ack went out before the failure.
+    expect(await send(failing.p2, CLIENT_EVENTS.REMATCH_CHOICE, { choice: REMATCH_CHOICES.SAME_RULES })).toEqual({
+      ok: true,
+    });
+
+    await expectClosed(failing.roomId, [failing.p1, failing.p2]);
+    expectLoggedFailure('Room failed', { roomId: failing.roomId, event: CLIENT_EVENTS.REMATCH_CHOICE });
     await expectToPlay(other);
   });
 });
