@@ -137,6 +137,29 @@ export class RoomEntryService {
   }
 
   /**
+   * Leaves the room at game over, where leaving the page is the `LEAVE` rematch choice (ADR-0126), and goes home for
+   * good whatever the outcome. As `leave`, and when the command got no answer (`NO_ACK`, or `NOT_CONNECTED`), the tab
+   * gives the seat up on its own side too: the credentials and the snapshot are dropped, and the socket binds to no
+   * room, so the seat reads as away, as after a closed tab, and the game-over TTL closes the room. A refusal keeps
+   * both: the seat is held, and the player is home with it, as before the match.
+   * @param roomId The room the tab is in, from the address.
+   * @returns Once `leave` is answered or timed out, within `ACK_TIMEOUT_MS`.
+   */
+  async leaveAtGameOver(roomId: string): Promise<void> {
+    const result = await this.leave(roomId);
+    if (result.ok || (result.error !== TRANSPORT_ERRORS.NO_ACK && result.error !== TRANSPORT_ERRORS.NOT_CONNECTED)) {
+      return;
+    }
+    this.sessions.forget(roomId);
+    this.gameState.clear();
+    // `NO_ACK` reconnected already (`failure`), and the handshake reads the credentials only once it has opened, so it
+    // sends none. Without a connection nothing did: an attempt under way may have sent them.
+    if (result.error === TRANSPORT_ERRORS.NOT_CONNECTED) {
+      this.socket.reconnect();
+    }
+  }
+
+  /**
    * Sends `LEAVE_ROOM` and drops the seat once it is acked.
    * @param roomId The room the tab is in.
    * @returns What `leave` resolves with.

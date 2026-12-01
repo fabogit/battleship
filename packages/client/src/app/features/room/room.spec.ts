@@ -983,6 +983,32 @@ describe('Room', () => {
       expect(socket.emitWithAck).toHaveBeenCalledExactlyOnceWith(CLIENT_EVENTS.LEAVE_ROOM, {});
     });
 
+    it.each([
+      ['not answered', TRANSPORT_ERRORS.NO_ACK],
+      ['not sent while offline', TRANSPORT_ERRORS.NOT_CONNECTED],
+    ] as const)('drops the seat on its own side when LEAVE_ROOM is %s (#55, F3)', async (_case, error) => {
+      socket.emitWithAck.mockResolvedValue({ ok: false, error });
+
+      await expect(TestBed.inject(Router).navigateByUrl('/')).resolves.toBe(true);
+
+      // The seat reads as away on the server, as after a closed tab, and the tab follows no room.
+      expect(TestBed.inject(SessionStore).get(ROOM_ID)).toBeNull();
+      expect(TestBed.inject(SessionStore).current()).toBeNull();
+      expect(TestBed.inject(GameStateService).snapshot()).toBeNull();
+      // Once: the connection that may have bound the socket to the room is opened again, without credentials.
+      expect(socket.reconnect).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the seat and the snapshot when LEAVE_ROOM is refused: the server still holds the seat', async () => {
+      socket.emitWithAck.mockResolvedValue({ ok: false, error: ERROR_CODES.NOT_ALLOWED });
+
+      await expect(TestBed.inject(Router).navigateByUrl('/')).resolves.toBe(true);
+
+      expect(TestBed.inject(SessionStore).get(ROOM_ID)).not.toBeNull();
+      expect(TestBed.inject(GameStateService).snapshot()?.phase).toBe(ROOM_PHASES.GAME_OVER);
+      expect(socket.reconnect).not.toHaveBeenCalled();
+    });
+
     it('sends one LEAVE_ROOM for two navigations started while it waits', async () => {
       let answer: (response: { ok: true }) => void = () => undefined;
       socket.emitWithAck.mockReturnValue(

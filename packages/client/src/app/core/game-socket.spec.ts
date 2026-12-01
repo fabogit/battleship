@@ -384,6 +384,27 @@ describe('GameSocketService', () => {
       expect(service.isReconnecting()).toBe(false);
     });
 
+    it('closes the socket itself on SESSION_REPLACED, so a transport drop cannot reconnect it (#55, F5)', () => {
+      connected();
+
+      socket.fire(SERVER_EVENTS.SESSION_REPLACED, {});
+
+      // Without it the server's own disconnect is the only thing that stops Socket.io from reconnecting.
+      expect(socket.disconnect).toHaveBeenCalledOnce();
+      expect(socket.active).toBe(false);
+      expect(service.closeReason()).toBe(CLOSE_REASONS.SESSION_REPLACED);
+      expect(service.status()).toBe(CONNECTION_STATUSES.DISCONNECTED);
+      expect(service.isReconnecting()).toBe(false);
+    });
+
+    it('leaves the socket open on SERVER_SHUTDOWN, which reconnects by design (ADR-0075)', () => {
+      connected();
+
+      socket.fire(SERVER_EVENTS.SERVER_SHUTDOWN, {});
+
+      expect(socket.disconnect).not.toHaveBeenCalled();
+    });
+
     it('reports a server disconnect without a reason first', () => {
       connected();
 
