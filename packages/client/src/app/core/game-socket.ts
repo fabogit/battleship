@@ -202,9 +202,12 @@ export class GameSocketService {
     });
     // Both arrive just before the server's disconnect, which stops Socket.io's own reconnection (ADR-0063,
     // docs/deployment.md#backend-render): the reason tells the views what happened, and `ServerStatus` reconnects
-    // after a shutdown.
+    // after a shutdown. The replaced tab closes the socket itself too: if the transport drops between the event and the
+    // server's disconnect, Socket.io would reconnect, and the handshake would take the seat back from the newer tab
+    // (#55, F5). A shutdown is left to reconnect (ADR-0075).
     socket.on(SERVER_EVENTS.SESSION_REPLACED, () => {
       this.closeReasonSignal.set(CLOSE_REASONS.SESSION_REPLACED);
+      socket.disconnect();
     });
     socket.on(SERVER_EVENTS.SERVER_SHUTDOWN, () => {
       this.closeReasonSignal.set(CLOSE_REASONS.SERVER_SHUTDOWN);

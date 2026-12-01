@@ -321,7 +321,7 @@ export class Room {
       case ROOM_PHASES.IN_PROGRESS:
         return this.surrenderAndLeave();
       case ROOM_PHASES.GAME_OVER:
-        return this.roomEntry.leave(this.roomId()).then(() => true);
+        return this.roomEntry.leaveAtGameOver(this.roomId()).then(() => true);
       default:
         return true;
     }
