@@ -118,8 +118,8 @@ interface CommandContext {
   /**
    * Removes a room nobody is left in (ADR-0073) and logs it as "Room closed".
    * @param roomId The room to remove.
-   * @param reason What freed its last seat, for the log: `LEAVE_ROOM`, `DISCONNECT_FORFEIT`, or the `CREATE_ROOM` or
-   * `JOIN_ROOM` that moved its only player on (ADR-0095).
+   * @param reason What freed its last seat, for the log: `LEAVE_ROOM`, `DISCONNECT_FORFEIT`, `REMATCH_CHOICE` (a `LEAVE`
+   * choice, ADR-0123), or the `CREATE_ROOM` or `JOIN_ROOM` that moved its only player on (ADR-0095).
    */
   readonly closeRoom: (roomId: string, reason: string) => void;
   /**
