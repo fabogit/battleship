@@ -269,6 +269,28 @@ for (const viewport of PHONES) {
 
 for (const viewport of PHONES) {
   const { width, height } = viewport;
+  test(`the rules screen at ${String(width)}×${String(height)}`, async ({ openPlayer }) => {
+    const options: BrowserContextOptions = { viewport, isMobile: true, hasTouch: true };
+    const [creatorName, joinerName] = LONGEST_NICKNAMES;
+    const creator = await openPlayer(creatorName, options);
+    const joiner = await openPlayer(joinerName, options);
+    await joinRoom(joiner, await createRoom(creator));
+
+    // Each page's list of confirmations names the other player, in a list item (#55).
+    for (const [player, opponent] of [
+      [creator, joiner],
+      [joiner, creator],
+    ] as const) {
+      await expect(
+        player.page.getByText(RULES_TEXT.confirmation(opponent.nickname, false), { exact: true }),
+      ).toBeVisible();
+      await expectNoHorizontalScroll(player.page, 'the rules screen');
+    }
+  });
+}
+
+for (const viewport of PHONES) {
+  const { width, height } = viewport;
   test(`the waiting screen after the opponent left at ${String(width)}×${String(height)}`, async ({
     openPlayer,
     skipServerClock,
