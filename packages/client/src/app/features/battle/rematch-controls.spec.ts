@@ -171,6 +171,40 @@ describe('RematchControls (#36, ADR-0126)', () => {
     expect(stateLines()).toEqual([TEXT.mine(me), TEXT.theirs('Grace', opponent)]);
   });
 
+  it('shows the choice on its way as pressed, not the one the room still holds', async () => {
+    await receive({ me: REMATCH_CHOICES.SAME_RULES, opponent: null });
+    holdAck();
+
+    toggle(TEXT.changeRules).click();
+    await fixture.whenStable();
+
+    expect(pressed()).toEqual(['false', 'true']);
+    expect(stateLines()[0]).toBe(TEXT.mine(REMATCH_CHOICES.CHANGE_RULES));
+  });
+
+  it('clears the last failure as soon as the next choice is sent, before its ack', async () => {
+    socket.emitWithAck.mockResolvedValueOnce({ ok: false, error: TRANSPORT_ERRORS.NO_ACK });
+    toggle(TEXT.playAgain).click();
+    await fixture.whenStable();
+    expect(view().querySelector('[role="alert"]')?.textContent.trim()).toBe(
+      rematchErrorMessage(TRANSPORT_ERRORS.NO_ACK),
+    );
+    holdAck();
+
+    toggle(TEXT.changeRules).click();
+    await fixture.whenStable();
+
+    expect(view().querySelector('[role="alert"]')?.textContent.trim()).toBe('');
+  });
+
+  it("announces both choices politely, the opponent's included", async () => {
+    await receive({ me: null, opponent: REMATCH_CHOICES.CHANGE_RULES });
+
+    const region = view().querySelector('[aria-live="polite"]');
+    expect(region?.textContent).toContain(TEXT.mine(null));
+    expect(region?.textContent).toContain(TEXT.theirs('Grace', REMATCH_CHOICES.CHANGE_RULES));
+  });
+
   it('says the rematch waits for an opponent who is away', async () => {
     await receive(
       { me: REMATCH_CHOICES.SAME_RULES, opponent: REMATCH_CHOICES.SAME_RULES },
