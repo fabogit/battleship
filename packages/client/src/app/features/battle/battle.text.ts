@@ -143,6 +143,11 @@ export interface BattleText {
    */
   readonly mySalvoTimeLow: string;
   /**
+   * In place of `mySalvoTimeLow` when the draft already holds every target the turn fires: the timeout fires exactly
+   * those, and draws none (ADR-0114, ADR-0121).
+   */
+  readonly mySalvoDraftedTimeLow: string;
+  /**
    * In place of the hint during the opponent's turn once its time runs low (ADR-0108).
    * @param nickname The opponent's nickname.
    * @returns The sentence.
@@ -412,6 +417,7 @@ export const BATTLE_TEXT: BattleText = {
     [TIMEOUT_ACTIONS.PASS_TURN]: 'Fire now, or your turn passes.',
   },
   mySalvoTimeLow: 'Fire now, or random shots fill in.',
+  mySalvoDraftedTimeLow: 'Fire now, or your targets are fired.',
   opponentTimeLow: (nickname) => `${nickname}'s time is almost up.`,
   diceHeading: 'Who starts?',
   diceRolling: 'Rolling the dice…',

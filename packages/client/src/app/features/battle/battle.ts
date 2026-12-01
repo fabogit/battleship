@@ -163,9 +163,12 @@ export class Battle {
     if (this.timer()?.isLow === true && battle?.isPaused === false) {
       const timeoutAction = this.gameState.snapshot()?.rules.timeoutAction;
       if (isMyTurn && timeoutAction !== undefined) {
-        return timeoutAction === TIMEOUT_ACTIONS.AUTO_RANDOM_SHOT && shotsAllowed > 1
-          ? this.text.mySalvoTimeLow
-          : this.text.myTimeLow[timeoutAction];
+        if (timeoutAction === TIMEOUT_ACTIONS.AUTO_RANDOM_SHOT && shotsAllowed > 1) {
+          return this.store.draftTargets().length === shotsAllowed
+            ? this.text.mySalvoDraftedTimeLow
+            : this.text.mySalvoTimeLow;
+        }
+        return this.text.myTimeLow[timeoutAction];
       }
       if (!isMyTurn) {
         return this.text.opponentTimeLow(nickname);

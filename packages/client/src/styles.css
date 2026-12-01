@@ -25,6 +25,18 @@ h1 {
   line-height: 1.25;
 }
 
+/*
+ * A nickname is one word up to 20 characters long, wider than a 320px screen in a wide letter, and every view names the
+ * opponent (or you) in a sentence. In the text elements of the page, a word too wide for its line breaks anywhere rather
+ * than widen the page past the screen or run out of a dialog (ADR-0126, #55). A break keeps the whole nickname in view
+ * and the heading's accessible name intact, unlike a cut with an ellipsis. Only text elements: the property is
+ * inherited and lowers an element's minimum width, so on `main` itself it would break a button or a switch's label
+ * mid-word in a narrow row. The compact banner cuts the nickname on one line instead (ADR-0110).
+ */
+main :is(h1, h2, p, li) {
+  overflow-wrap: anywhere;
+}
+
 button,
 input {
   font: inherit;

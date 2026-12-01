@@ -52,19 +52,6 @@ h2 {
   display: grid;
 }
 
-/*
- * A nickname is one word up to 20 characters long, wider than a 320px screen in a wide letter. Wherever the view names
- * it, it breaks anywhere rather than widen the page past the screen or run out of the surrender dialog: in the heading
- * ("Grace's turn"), the status block and the game-over controls in it (ADR-0126), and the feedback line. A break keeps
- * the whole nickname in view and the heading's accessible name intact, unlike a cut with an ellipsis.
- */
-h1,
-.status,
-.feedback,
-dialog {
-  overflow-wrap: anywhere;
-}
-
 .status {
   min-width: 0;
 }

@@ -18,6 +18,7 @@ import {
   createRoom,
   endStartCountdown,
   escape,
+  fire,
   firstShooter,
   joinRoom,
   mainHeading,
@@ -84,6 +85,32 @@ async function expectInView(control: Locator, what: string): Promise<void> {
     window.scrollTo(0, 0);
   });
   await expect(control, `${what}, at the top of the page`).toBeInViewport({ ratio: 1 });
+}
+
+/**
+ * Asserts that a text ends inside the content box of `main`, wherever it wraps: a line of a word wider than the screen
+ * runs on past the right edge without scrolling the page, when its element is cut off or sits in a scroll container
+ * (#55).
+ * @param element The element holding the text.
+ * @param what The element and where it is, for the failure message.
+ */
+async function expectTextWithinMain(element: Locator, what: string): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        element.evaluate((node) => {
+          const main = node.closest('main');
+          if (main === null) {
+            return Number.NaN;
+          }
+          const textRange = document.createRange();
+          textRange.selectNodeContents(node);
+          const content = main.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(main).paddingRight);
+          return Math.ceil(textRange.getBoundingClientRect().right - content);
+        }),
+      `${what}: text beyond the right edge of main's content box, in px`,
+    )
+    .toBeLessThanOrEqual(0);
 }
 
 for (const screen of SCREENS) {
@@ -222,6 +249,70 @@ for (const viewport of PHONES) {
     await expectNoHorizontalScroll(waiter.page, "battle, the opponent's turn");
     await expectNoHorizontalScroll(shooter.page, 'battle, your turn');
     await expectInView(turnTimer(waiter.page), "the turn timer on the opponent's turn");
+
+    // The shot's line names the shooter, and the surrender dialog opens on top of it: both break the nickname (#55).
+    await fire(shooter, 'J10');
+    const feedback = waiter.page.locator('main .feedback');
+    await expect(feedback).toContainText('J10');
+    await expectTextWithinMain(feedback, "the opponent's shot");
+    await waiter.page.getByRole('button', { name: BATTLE_TEXT.surrender, exact: true }).click();
+    const dialog = waiter.page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect
+      .poll(
+        () => dialog.evaluate((element) => element.scrollWidth - element.clientWidth),
+        'surrender dialog content beyond its width, in px',
+      )
+      .toBe(0);
+  });
+}
+
+for (const viewport of PHONES) {
+  const { width, height } = viewport;
+  test(`the rules screen at ${String(width)}×${String(height)}`, async ({ openPlayer }) => {
+    const options: BrowserContextOptions = { viewport, isMobile: true, hasTouch: true };
+    const [creatorName, joinerName] = LONGEST_NICKNAMES;
+    const creator = await openPlayer(creatorName, options);
+    const joiner = await openPlayer(joinerName, options);
+    await joinRoom(joiner, await createRoom(creator));
+
+    // Each page's list of confirmations names the other player, in a list item (#55).
+    for (const [player, opponent] of [
+      [creator, joiner],
+      [joiner, creator],
+    ] as const) {
+      await expect(
+        player.page.getByText(RULES_TEXT.confirmation(opponent.nickname, false), { exact: true }),
+      ).toBeVisible();
+      await expectNoHorizontalScroll(player.page, 'the rules screen');
+    }
+  });
+}
+
+for (const viewport of PHONES) {
+  const { width, height } = viewport;
+  test(`the waiting screen after the opponent left at ${String(width)}×${String(height)}`, async ({
+    openPlayer,
+    skipServerClock,
+  }) => {
+    const options: BrowserContextOptions = { viewport, isMobile: true, hasTouch: true };
+    const [creatorName, joinerName] = LONGEST_NICKNAMES;
+    const creator = await openPlayer(creatorName, options);
+    const joiner = await openPlayer(joinerName, options);
+    await startBattle(creator, joiner, skipServerClock);
+    await joiner.page.getByRole('button', { name: BATTLE_TEXT.surrender, exact: true }).click();
+    await joiner.page
+      .getByRole('dialog')
+      .getByRole('button', { name: BATTLE_TEXT.surrenderPrompts[SURRENDER_PROMPTS.SURRENDER].confirm })
+      .click();
+    await expect(mainHeading(creator.page)).toHaveText(BATTLE_TEXT.wonHeading);
+    await joiner.page.getByRole('link', { name: 'Battleship' }).click();
+
+    // The lobby names the departed opponent twice, in the presence line and in the last match's result (ADR-0126).
+    const { page } = creator;
+    await expect(mainHeading(page)).toHaveText(LOBBY_TEXT.heading);
+    await expect(page.getByText(PRESENCE_TEXT.departed(joinerName))).toBeVisible();
+    await expectNoHorizontalScroll(page, 'the waiting screen after the opponent left');
   });
 }
 
