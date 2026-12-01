@@ -632,6 +632,28 @@ describe('Battle', () => {
         fixture.detectChanges();
         expect(text('.status [aria-live]')).toBe(BATTLE_TEXT.myTimeLow.PASS_TURN);
       });
+
+      it('says that the drafted targets are fired once the draft is full: the timeout draws none', () => {
+        socket.fire(SERVER_EVENTS.STATE, {
+          ...battleSnapshot(ROOM_ID, { myShips: [MY_DESTROYER], shotsAllowed: 2, turnRemainingMs: 5_000 }),
+          rules: SALVO,
+        });
+        fixture.detectChanges();
+        expect(text('.status [aria-live]')).toBe(BATTLE_TEXT.mySalvoTimeLow);
+
+        enemyCell('B7').click();
+        fixture.detectChanges();
+        expect(text('.status [aria-live]')).toBe(BATTLE_TEXT.mySalvoTimeLow);
+
+        enemyCell('C3').click();
+        fixture.detectChanges();
+        expect(text('.status [aria-live]')).toBe(BATTLE_TEXT.mySalvoDraftedTimeLow);
+        expect(text('.status [aria-live]')).toBe('Fire now, or your targets are fired.');
+
+        enemyCell('C3').click();
+        fixture.detectChanges();
+        expect(text('.status [aria-live]')).toBe(BATTLE_TEXT.mySalvoTimeLow);
+      });
     });
   });
 
