@@ -6,7 +6,6 @@ import { LOW_TIME_MS } from '../../client/src/app/shared/countdown';
 import { test, expect } from '../src/fixtures.ts';
 import {
   confirmRandomFleet,
-  diceResult,
   endStartCountdown,
   enterPlacement,
   mainHeading,
@@ -14,6 +13,7 @@ import {
   timerSeconds,
   turnHeadings,
   turnTimer,
+  watchDiceResult,
 } from '../src/flows.ts';
 
 /** A turn under the default rules, in seconds. */
@@ -45,27 +45,18 @@ test('the placement, start and turn countdowns and the dice roll show, and stay 
     PLACEMENT_TIME_LIMIT_MS / 2 / 1_000 - SLACK_SECONDS,
   );
 
-  // The start countdown, on both pages, then the dice: both see them roll and end on the same starter.
+  // The start countdown, on both pages, then the dice: both see them roll and end on the same starter. Each page's
+  // result is recorded from before the roll: it shows for 0.5 to 1.5 s, which a polling locator can miss.
   await confirmRandomFleet(ada);
   await confirmRandomFleet(grace);
+  const readResults = await Promise.all([watchDiceResult(ada, grace), watchDiceResult(grace, ada)]);
   await endStartCountdown([ada, grace], skipServerClock);
   await Promise.all(
     [ada, grace].map(async ({ page }) => {
       await expect(mainHeading(page)).toHaveText(BATTLE_TEXT.diceHeading);
     }),
   );
-  const results = await Promise.all(
-    (
-      [
-        [ada, grace],
-        [grace, ada],
-      ] as const
-    ).map(async ([player, opponent]) => {
-      const result = player.page.getByText(diceResult(opponent));
-      await expect(result).toBeVisible();
-      return (await result.textContent()) ?? '';
-    }),
-  );
+  const results = await Promise.all(readResults.map((read) => read()));
   const starter = results[0]?.endsWith(': you start.') === true ? ada : grace;
   const other = starter === ada ? grace : ada;
   expect(results[1]?.endsWith(': you start.')).toBe(starter === grace);
