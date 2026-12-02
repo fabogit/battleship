@@ -327,13 +327,53 @@ export async function timerSeconds(timer: Locator): Promise<number> {
  * @param opponent The player's opponent.
  * @returns A pattern matching both.
  */
-export function diceResult(opponent: Player): RegExp {
+function diceResult(opponent: Player): RegExp {
   const variants = [true, false].map((isMine) =>
     escape(BATTLE_TEXT.diceResult(1, 2, opponent.nickname, isMine))
       .replace('1', '\\d')
       .replace('2', '\\d'),
   );
   return new RegExp(`^(${variants.join('|')})$`);
+}
+
+/**
+ * Starts recording the dice result on a player's page, before the dice roll. The page shows the result only from the
+ * last round's settle to the animation's end, between 0.5 s and 1.5 s long, timed on the page's own clock, which
+ * `skipServerClock` does not reach: a locator that polls the page can miss it under load. A `MutationObserver` sees the
+ * text the moment it is attached, wherever the test is in its polling. The page must not reload before the result is
+ * read.
+ * @param player The player whose page is watched, in the battle or about to enter it.
+ * @param opponent The player's opponent.
+ * @returns A function that waits for the result to have shown, and returns its text: "You rolled 5, Grace rolled 3:
+ * you start." or "…: Grace starts."
+ */
+export async function watchDiceResult(player: Player, opponent: Player): Promise<() => Promise<string>> {
+  const seen = await player.page.evaluateHandle((source) => {
+    const result: { text: string | null } = { text: null };
+    const pattern = new RegExp(source);
+    const look = (): void => {
+      if (result.text !== null) {
+        return;
+      }
+      for (const element of document.querySelectorAll('main *')) {
+        const text = element.textContent;
+        // A leaf, as `getByText` matches it, and drawn: what a player could read.
+        if (element.childElementCount === 0 && pattern.test(text) && element.checkVisibility()) {
+          result.text = text;
+          return;
+        }
+      }
+    };
+    new MutationObserver(look).observe(document.body, { childList: true, characterData: true, subtree: true });
+    look();
+    return result;
+  }, diceResult(opponent).source);
+  return async () => {
+    await expect
+      .poll(() => seen.evaluate((result) => result.text), { message: `${player.nickname} sees the dice result` })
+      .not.toBeNull();
+    return (await seen.evaluate((result) => result.text)) ?? '';
+  };
 }
 
 /**
