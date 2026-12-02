@@ -129,5 +129,10 @@ One file per decision, numbered in order. `Dnn` in older notes, issues and commi
 | [ADR-0125](0125-what-a-rematch-starts-from.md)          | What a rematch starts from                   | Accepted, 2026-11-22   |
 | [ADR-0126](0126-leaving-the-page-at-game-over.md)       | Game-over controls and leaving the page      | Accepted, 2026-11-22   |
 | [ADR-0127](0127-protocol-version-8.md)                  | Protocol version 8 for the rematch           | Accepted, 2026-11-22   |
+| [ADR-0130](0130-angular-cdk-not-adopted.md)             | Angular CDK is not adopted                   | Accepted, 2026-12-01   |
+| [ADR-0131](0131-angular-material-not-adopted.md)        | Angular Material is not adopted              | Accepted, 2026-12-01   |
+| [ADR-0132](0132-ui-animations.md)                       | UI animations: CSS and native `animate.*`    | Accepted, 2026-12-01   |
+| [ADR-0133](0133-game-effects.md)                        | Shot effects in CSS, started by the event    | Accepted, 2026-12-01   |
+| [ADR-0134](0134-threejs-not-adopted.md)                 | three.js is not adopted                      | Accepted, 2026-12-01   |
 
 A new decision gets the next number in a new file here; a change to the specification edits its topic document (see [Review & consolidation](../roadmap.md#review--consolidation)).
