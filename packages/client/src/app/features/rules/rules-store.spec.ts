@@ -18,7 +18,7 @@ import {
   provideFakeGameSocket,
 } from '../../../testing/fake-game-socket';
 import { createRoomId } from '../../../testing/session-fixtures';
-import { TRANSPORT_ERRORS, type CommandResult } from '../../core/game-socket';
+import { TRANSPORT_ERRORS } from '../../core/game-socket';
 import { GameStateService } from '../../core/game-state';
 import { RULES_EDITORS, RULES_NOTICE_KINDS, RulesStore, TURN_TIME_LIMIT_OPTIONS, areSameRules } from './rules-store';
 
@@ -33,20 +33,6 @@ let store: RulesStore;
  */
 function receive(negotiation: Parameters<typeof negotiationSnapshot>[1] = {}): void {
   socket.fire(SERVER_EVENTS.STATE, negotiationSnapshot(ROOM_ID, negotiation));
-}
-
-/**
- * Makes the next command wait until the test answers it.
- * @returns Resolves the command with its reply.
- */
-function holdNextReply(): (result: CommandResult<typeof CLIENT_EVENTS.UPDATE_RULES>) => void {
-  let answer: (result: CommandResult<typeof CLIENT_EVENTS.UPDATE_RULES>) => void = () => undefined;
-  socket.emitWithAck.mockReturnValueOnce(
-    new Promise((resolve) => {
-      answer = resolve;
-    }),
-  );
-  return answer;
 }
 
 /** @returns The rules of every `UPDATE_RULES` sent so far, oldest first. */
@@ -81,7 +67,7 @@ function createStore(negotiation: Parameters<typeof negotiationSnapshot>[1] = {}
 
 beforeEach(() => {
   socket = new FakeGameSocket();
-  socket.emitWithAck.mockResolvedValue({ ok: true });
+  socket.answerWith({ ok: true });
   TestBed.configureTestingModule({ providers: [provideFakeGameSocket(socket), RulesStore] });
 });
 
@@ -149,7 +135,7 @@ describe('RulesStore', () => {
     it('sends the whole rules with the change, and shows it at once', () => {
       const rules: GameRules = { ...DEFAULT_RULES, turnTimeLimitSeconds: 60 };
       createStore({ rules });
-      holdNextReply();
+      socket.holdNextReply();
 
       store.change('areAdjacentShipsAllowed', true);
 
@@ -190,7 +176,7 @@ describe('RulesStore', () => {
 
     it('follows the rules on screen: the player turning salvo on excludes extra turn on hit before the ack', () => {
       createStore();
-      holdNextReply();
+      socket.holdNextReply();
 
       store.change('isSalvoModeEnabled', true);
 
@@ -199,7 +185,7 @@ describe('RulesStore', () => {
 
     it('keeps the change while its ack is on its way, over an older snapshot', () => {
       createStore();
-      holdNextReply();
+      socket.holdNextReply();
 
       store.change('isExtraTurnOnHitEnabled', true);
       receive({ hasConfirmedRules: { me: false, opponent: true } });
@@ -212,7 +198,7 @@ describe('RulesStore', () => {
       ['not answered', { ok: false, error: TRANSPORT_ERRORS.NO_ACK }],
     ] as const)("shows the server's rules again and the reason when an edit is %s", async (_case, reply) => {
       createStore();
-      const answer = holdNextReply();
+      const answer = socket.holdNextReply();
 
       store.change('turnTimeLimitSeconds', 15);
       answer(reply);
@@ -226,7 +212,7 @@ describe('RulesStore', () => {
       'lets the player confirm again after an edit that failed with %s',
       async (error) => {
         createStore({ rulesVersion: 2 });
-        socket.emitWithAck.mockResolvedValueOnce({ ok: false, error });
+        socket.answerNextWith({ ok: false, error });
 
         store.change('areAdjacentShipsAllowed', true);
         await settle();
@@ -244,11 +230,11 @@ describe('RulesStore', () => {
 
     it('clears the error once a later command succeeds', async () => {
       createStore();
-      socket.emitWithAck.mockResolvedValueOnce({ ok: false, error: ERROR_CODES.RATE_LIMITED });
+      socket.answerNextWith({ ok: false, error: ERROR_CODES.RATE_LIMITED });
       store.change('turnTimeLimitSeconds', 15);
       await settle();
 
-      socket.emitWithAck.mockResolvedValueOnce({ ok: true, rulesVersion: 1 });
+      socket.answerNextWith({ ok: true, rulesVersion: 1 });
       store.change('turnTimeLimitSeconds', 60);
       await settle();
 
@@ -267,7 +253,7 @@ describe('RulesStore', () => {
 
     it('sends once however often it is tapped', () => {
       createStore({ rulesVersion: 2 });
-      holdNextReply();
+      socket.holdNextReply();
 
       void store.confirm();
       void store.confirm();
@@ -287,7 +273,7 @@ describe('RulesStore', () => {
 
     it("waits while the player's edit has not reached the snapshot, then confirms its version", async () => {
       createStore({ rulesVersion: 2 });
-      const answer = holdNextReply();
+      const answer = socket.holdNextReply();
 
       store.change('areAdjacentShipsAllowed', true);
       expect(store.canConfirm()).toBe(false);
@@ -307,7 +293,7 @@ describe('RulesStore', () => {
 
     it('says the rules changed on STALE_RULES, and lets the player confirm again', async () => {
       createStore({ rulesVersion: 2 });
-      socket.emitWithAck.mockResolvedValueOnce({ ok: false, error: ERROR_CODES.STALE_RULES });
+      socket.answerNextWith({ ok: false, error: ERROR_CODES.STALE_RULES });
 
       await store.confirm();
 
@@ -354,7 +340,7 @@ describe('RulesStore', () => {
 
     it("reports the player's own edit when it cleared a confirmation, told apart by its ack", async () => {
       createStore({ rulesVersion: 1, hasConfirmedRules: { me: false, opponent: true } });
-      socket.emitWithAck.mockResolvedValueOnce({ ok: true, rulesVersion: 2 });
+      socket.answerNextWith({ ok: true, rulesVersion: 2 });
 
       store.change('isExtraTurnOnHitEnabled', true);
       await settle();
@@ -373,7 +359,7 @@ describe('RulesStore', () => {
       receive({ rulesVersion: 1, hasConfirmedRules: { me: false, opponent: true } });
       receive({ rules: { ...DEFAULT_RULES, turnTimeLimitSeconds: 15 }, rulesVersion: 2 });
       expect(store.notice()).not.toBeNull();
-      socket.emitWithAck.mockResolvedValueOnce({ ok: true, rulesVersion: 3 });
+      socket.answerNextWith({ ok: true, rulesVersion: 3 });
 
       store.change('turnTimeLimitSeconds', 120);
       await settle();
@@ -384,7 +370,7 @@ describe('RulesStore', () => {
 
     it("credits the opponent with a version that arrives while the player's edit waits for its ack", async () => {
       createStore({ rulesVersion: 1 });
-      const answer = holdNextReply();
+      const answer = socket.holdNextReply();
 
       store.change('areAdjacentShipsAllowed', true);
       receive({ rules: { ...DEFAULT_RULES, timeoutAction: TIMEOUT_ACTIONS.PASS_TURN }, rulesVersion: 2 });
@@ -415,6 +401,65 @@ describe('RulesStore', () => {
       socket.fire(SERVER_EVENTS.STATE, placementSnapshot(ROOM_ID));
 
       expect(store.notice()).toBeNull();
+    });
+  });
+
+  // Socket.io delivers every packet of a polling payload in its own microtask, queued when the payload is decoded: a
+  // `STATE` sent right behind an ack runs before the code awaiting the ack resumes (ADR-0144).
+  describe('a STATE in the same payload as the ack of an UPDATE_RULES (ADR-0144)', () => {
+    beforeEach(() => {
+      socket.holdReplies();
+    });
+
+    it("credits the player with the edit that cleared a confirmation, though the STATE ran before the ack's await", async () => {
+      createStore({ rulesVersion: 1, hasConfirmedRules: { me: false, opponent: true } });
+      store.change('isExtraTurnOnHitEnabled', true);
+
+      socket.reply({ ok: true, rulesVersion: 2 }, [
+        SERVER_EVENTS.STATE,
+        negotiationSnapshot(ROOM_ID, { rules: { ...DEFAULT_RULES, isExtraTurnOnHitEnabled: true }, rulesVersion: 2 }),
+      ]);
+      await settle();
+
+      expect(store.notice()).toEqual({
+        kind: RULES_NOTICE_KINDS.CHANGED,
+        editor: RULES_EDITORS.ME,
+        changes: { isExtraTurnOnHitEnabled: true },
+        cleared: { me: false, opponent: true },
+      });
+    });
+
+    it("shows the opponent's edit that follows the player's in the same payload, and lets the player confirm it", async () => {
+      createStore({ rulesVersion: 1 });
+      store.change('areAdjacentShipsAllowed', true);
+      const opponents = { ...DEFAULT_RULES, areAdjacentShipsAllowed: true, timeoutAction: TIMEOUT_ACTIONS.PASS_TURN };
+
+      socket.reply(
+        { ok: true, rulesVersion: 2 },
+        [
+          SERVER_EVENTS.STATE,
+          negotiationSnapshot(ROOM_ID, { rules: { ...DEFAULT_RULES, areAdjacentShipsAllowed: true }, rulesVersion: 2 }),
+        ],
+        [SERVER_EVENTS.STATE, negotiationSnapshot(ROOM_ID, { rules: opponents, rulesVersion: 3 })],
+      );
+      await settle();
+
+      expect(store.rules()).toEqual(opponents);
+      expect(store.notice()).toMatchObject({ editor: RULES_EDITORS.OPPONENT, changes: { timeoutAction: 'PASS_TURN' } });
+      expect(store.isUpdatePending()).toBe(false);
+      expect(store.canConfirm()).toBe(true);
+    });
+
+    it('keeps "Confirm rules" off until the STATE of the acked version, whichever arrives first', async () => {
+      createStore({ rulesVersion: 1 });
+      store.change('turnTimeLimitSeconds', 60);
+
+      socket.reply({ ok: true, rulesVersion: 2 });
+      await settle();
+      expect(store.isUpdatePending()).toBe(true);
+
+      receive({ rules: { ...DEFAULT_RULES, turnTimeLimitSeconds: 60 }, rulesVersion: 2 });
+      expect(store.isUpdatePending()).toBe(false);
     });
   });
 });

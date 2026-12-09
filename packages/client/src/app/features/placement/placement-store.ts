@@ -140,7 +140,7 @@ export class PlacementStore {
     read: (snapshot) => snapshot.placement?.myShips.map(toShipPlacement) ?? null,
     empty: [],
     equal: isSameDraft,
-    send: (ships) => this.socket.emitWithAck(CLIENT_EVENTS.UPDATE_PLACEMENT, { ships }),
+    send: (ships, onAck) => this.socket.emitWithAck(CLIENT_EVENTS.UPDATE_PLACEMENT, { ships }, onAck),
     feedback: this.feedbackSignal,
     error: this.errorSignal,
   });

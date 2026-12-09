@@ -24,7 +24,7 @@ import {
   gameOverSnapshot,
   provideFakeGameSocket,
 } from '../../../testing/fake-game-socket';
-import { TRANSPORT_ERRORS, type CommandResult } from '../../core/game-socket';
+import { TRANSPORT_ERRORS } from '../../core/game-socket';
 import { GameStateService } from '../../core/game-state';
 import { BATTLE_FEEDBACK, BattleStore } from './battle-store';
 import { DiceAnimation } from './dice-animation';
@@ -44,20 +44,6 @@ let store: BattleStore;
  */
 function receive(battle: Partial<BattleSnapshot> = {}): void {
   socket.fire(SERVER_EVENTS.STATE, battleSnapshot(ROOM_ID, battle));
-}
-
-/**
- * Makes the next command wait until the test answers it.
- * @returns Resolves the command with its reply.
- */
-function holdNextReply(): (result: CommandResult<typeof CLIENT_EVENTS.UPDATE_TARGETS>) => void {
-  let answer: (result: CommandResult<typeof CLIENT_EVENTS.UPDATE_TARGETS>) => void = () => undefined;
-  socket.emitWithAck.mockReturnValueOnce(
-    new Promise((resolve) => {
-      answer = resolve;
-    }),
-  );
-  return answer;
 }
 
 /**
@@ -89,7 +75,7 @@ function createStore(battle: Partial<BattleSnapshot> = {}): void {
 
 beforeEach(() => {
   socket = new FakeGameSocket();
-  socket.emitWithAck.mockResolvedValue({ ok: true });
+  socket.answerWith({ ok: true });
   TestBed.configureTestingModule({ providers: [provideFakeGameSocket(socket), BattleStore, DiceAnimation] });
 });
 
@@ -199,7 +185,7 @@ describe('BattleStore', () => {
     });
 
     it('keeps the local draft over a STATE sent while an update waits for its ack', async () => {
-      const answer = holdNextReply();
+      const answer = socket.holdNextReply();
       store.activateCell(B7);
 
       receive({ outgoingShots: [MISS_ON_J10], myDraftTargets: [] });
@@ -214,7 +200,7 @@ describe('BattleStore', () => {
     it.each([TRANSPORT_ERRORS.NOT_CONNECTED, TRANSPORT_ERRORS.NO_ACK])(
       "puts back the server's draft and drops the feedback after a failed update (%s)",
       async (error) => {
-        socket.emitWithAck.mockResolvedValueOnce({ ok: false, error });
+        socket.answerNextWith({ ok: false, error });
 
         store.activateCell(B7);
         await settle();
@@ -226,8 +212,8 @@ describe('BattleStore', () => {
     );
 
     it('keeps the feedback while a later update is in flight', async () => {
-      const answerFirst = holdNextReply();
-      const answerSecond = holdNextReply();
+      const answerFirst = socket.holdNextReply();
+      const answerSecond = socket.holdNextReply();
       store.activateCell(B7);
       store.activateCell(C3);
 
@@ -243,7 +229,7 @@ describe('BattleStore', () => {
     });
 
     it('keeps a refusal made while a failed update waits for its ack', async () => {
-      const answer = holdNextReply();
+      const answer = socket.holdNextReply();
       store.activateCell(B7);
       store.activateCell(MISS_ON_J10.coordinate);
 
@@ -288,7 +274,7 @@ describe('BattleStore', () => {
 
     it('fires the draft and blocks the board until the ack', async () => {
       store.activateCell(B7);
-      const answer = holdNextReply();
+      const answer = socket.holdNextReply();
 
       const firing = store.fire();
 
@@ -304,7 +290,7 @@ describe('BattleStore', () => {
 
     it('keeps the draft and says why when the shot is refused', async () => {
       store.activateCell(B7);
-      socket.emitWithAck.mockResolvedValueOnce({ ok: false, error: ERROR_CODES.NOT_YOUR_TURN });
+      socket.answerNextWith({ ok: false, error: ERROR_CODES.NOT_YOUR_TURN });
 
       await store.fire();
 
@@ -459,6 +445,52 @@ describe('BattleStore', () => {
       receive({ currentTurn: SEATS.P2, outgoingShots: [{ coordinate: B7, outcome: SHOT_OUTCOMES.MISS }] });
 
       expect(store.draftTargets()).toEqual([]);
+    });
+  });
+
+  describe('BattleStore with packets right behind an ack (ADR-0144)', () => {
+    beforeEach(() => {
+      socket.holdReplies();
+      createStore();
+    });
+
+    it('replaces the draft with the STATE that answers the last UPDATE_TARGETS', async () => {
+      store.activateCell(B7);
+
+      socket.reply({ ok: true }, [SERVER_EVENTS.STATE, battleSnapshot(ROOM_ID, { myDraftTargets: [C3] })]);
+      await settle();
+
+      expect(store.draftTargets()).toEqual([C3]);
+    });
+
+    it("words the shot from the STATE that follows FIRE's ack and its SHOT_RESOLVED in one payload", async () => {
+      store.activateCell(B7);
+      socket.reply({ ok: true });
+      await settle();
+      const firing = store.fire();
+
+      socket.reply(
+        { ok: true },
+        [SERVER_EVENTS.SHOT_RESOLVED, { shooter: SEATS.P1, results: [MISS_ON_J10] }],
+        [
+          SERVER_EVENTS.STATE,
+          battleSnapshot(ROOM_ID, {
+            currentTurn: SEATS.P2,
+            outgoingShots: [{ coordinate: B7, outcome: SHOT_OUTCOMES.MISS }],
+          }),
+        ],
+      );
+      await firing;
+
+      expect(store.feedback()).toEqual({
+        kind: BATTLE_FEEDBACK.FIRED,
+        isMine: true,
+        results: [MISS_ON_J10],
+        isAutomatic: false,
+        keepsTurn: false,
+        nextShotsAllowed: null,
+      });
+      expect(store.isFiring()).toBe(false);
     });
   });
 });

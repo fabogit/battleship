@@ -17,6 +17,7 @@ import {
   CONNECTION_STATUSES,
   GameSocketService,
   TRANSPORT_ERRORS,
+  type CommandResult,
   type TransportFailure,
 } from './game-socket';
 import { SERVER_URL } from './server-url';
@@ -533,6 +534,44 @@ describe('GameSocketService', () => {
         error: TRANSPORT_ERRORS.NOT_CONNECTED,
       });
       expect(socket.emitted).toEqual([]);
+    });
+
+    describe('onAck (ADR-0144)', () => {
+      it('runs inside the ack, before the promise resolves and before anything queued after the ack', async () => {
+        connected();
+        const order: string[] = [];
+
+        const result = service.emitWithAck(CLIENT_EVENTS.CONFIRM_RULES, { rulesVersion: 2 }, () => {
+          order.push('onAck');
+        });
+        void result.then(() => order.push('await'));
+        // What Socket.io does to a payload that holds an ack and a `STATE`: both are queued when it is decoded, each as
+        // its own microtask (socket.io-client `Manager.ondecoded`).
+        queueMicrotask(() => socket.emitted[0]?.ack(null, { ok: true }));
+        queueMicrotask(() => order.push('STATE'));
+        await result;
+
+        expect(order).toEqual(['onAck', 'STATE', 'await']);
+      });
+
+      it('gets the reply, the refusal, NO_ACK and NOT_CONNECTED as the promise does', async () => {
+        const onAck = vi.fn<(result: CommandResult<typeof CLIENT_EVENTS.CONFIRM_RULES>) => void>();
+        service.connect();
+        await service.emitWithAck(CLIENT_EVENTS.CONFIRM_RULES, { rulesVersion: 2 }, onAck);
+        connected();
+
+        const refused = service.emitWithAck(CLIENT_EVENTS.CONFIRM_RULES, { rulesVersion: 2 }, onAck);
+        socket.emitted[0]?.ack(null, { ok: false, error: ERROR_CODES.STALE_RULES });
+        const lost = service.emitWithAck(CLIENT_EVENTS.CONFIRM_RULES, { rulesVersion: 2 }, onAck);
+        socket.emitted[1]?.ack(new Error('operation has timed out'));
+        await Promise.all([refused, lost]);
+
+        expect(onAck.mock.calls.map(([result]) => result)).toEqual([
+          { ok: false, error: TRANSPORT_ERRORS.NOT_CONNECTED },
+          { ok: false, error: ERROR_CODES.STALE_RULES },
+          { ok: false, error: TRANSPORT_ERRORS.NO_ACK },
+        ]);
+      });
     });
 
     it('takes only the payload of the named command', () => {

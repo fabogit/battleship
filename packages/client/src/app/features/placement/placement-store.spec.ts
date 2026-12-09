@@ -15,7 +15,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { FakeGameSocket, placementSnapshot, provideFakeGameSocket } from '../../../testing/fake-game-socket';
-import { TRANSPORT_ERRORS, type CommandResult } from '../../core/game-socket';
+import { TRANSPORT_ERRORS } from '../../core/game-socket';
 import { GameStateService } from '../../core/game-state';
 import { PLACEMENT_FEEDBACK, PlacementStore } from './placement-store';
 import { createRoomId } from '../../../testing/session-fixtures';
@@ -52,20 +52,6 @@ function receive(placement: Partial<PlacementSnapshot> = {}): void {
   socket.fire(SERVER_EVENTS.STATE, placementSnapshot(ROOM_ID, placement));
 }
 
-/**
- * Makes the next command wait until the test answers it.
- * @returns Resolves the command with its reply.
- */
-function holdNextReply(): (result: CommandResult<typeof CLIENT_EVENTS.UPDATE_PLACEMENT>) => void {
-  let answer: (result: CommandResult<typeof CLIENT_EVENTS.UPDATE_PLACEMENT>) => void = () => undefined;
-  socket.emitWithAck.mockReturnValueOnce(
-    new Promise((resolve) => {
-      answer = resolve;
-    }),
-  );
-  return answer;
-}
-
 /** @returns The ships of every `UPDATE_PLACEMENT` sent so far, oldest first. */
 function sentDrafts(): unknown[] {
   return socket.emitWithAck.mock.calls
@@ -91,7 +77,7 @@ function createStore(placement: Partial<PlacementSnapshot> = {}): void {
 
 beforeEach(() => {
   socket = new FakeGameSocket();
-  socket.emitWithAck.mockResolvedValue({ ok: true });
+  socket.answerWith({ ok: true });
   TestBed.configureTestingModule({ providers: [provideFakeGameSocket(socket), PlacementStore] });
 });
 
@@ -294,7 +280,7 @@ describe('PlacementStore', () => {
     it('locks a complete fleet, then follows the snapshot', async () => {
       createStore({ myShips: FULL_FLEET.map(toPlacedShip) });
       store.selectShip(SHIP_TYPES.CARRIER);
-      const answer = holdNextReply();
+      const answer = socket.holdNextReply();
 
       const confirming = store.confirm();
 
@@ -329,7 +315,7 @@ describe('PlacementStore', () => {
 
     it('reports a refused lock change', async () => {
       createStore({ myShips: FULL_FLEET.map(toPlacedShip) });
-      socket.emitWithAck.mockResolvedValueOnce({ ok: false, error: ERROR_CODES.INVALID_PLACEMENT });
+      socket.answerNextWith({ ok: false, error: ERROR_CODES.INVALID_PLACEMENT });
 
       await store.confirm();
 
@@ -344,7 +330,7 @@ describe('PlacementStore', () => {
     });
 
     it('keeps the local draft while an update waits for its ack', async () => {
-      const answer = holdNextReply();
+      const answer = socket.holdNextReply();
       store.selectShip(SHIP_TYPES.CARRIER);
       store.activateCell({ x: 0, y: 0 });
 
@@ -365,7 +351,7 @@ describe('PlacementStore', () => {
     });
 
     it("puts back the server's draft, drops the feedback and reports a failed update", async () => {
-      socket.emitWithAck.mockResolvedValueOnce({ ok: false, error: TRANSPORT_ERRORS.NOT_CONNECTED });
+      socket.answerNextWith({ ok: false, error: TRANSPORT_ERRORS.NOT_CONNECTED });
       store.selectShip(SHIP_TYPES.CARRIER);
       store.activateCell({ x: 0, y: 0 });
       await settle();
@@ -380,8 +366,8 @@ describe('PlacementStore', () => {
     });
 
     it('keeps the feedback of a random fleet while a later update is in flight', async () => {
-      const answerFirst = holdNextReply();
-      const answerSecond = holdNextReply();
+      const answerFirst = socket.holdNextReply();
+      const answerSecond = socket.holdNextReply();
       store.randomize();
       store.randomize();
 
@@ -396,7 +382,7 @@ describe('PlacementStore', () => {
     });
 
     it('keeps a refusal and its preview made while a failed update waits for its ack', async () => {
-      const answer = holdNextReply();
+      const answer = socket.holdNextReply();
       store.selectShip(SHIP_TYPES.CARRIER);
       store.activateCell({ x: 0, y: 0 });
       store.selectShip(SHIP_TYPES.DESTROYER);
@@ -419,7 +405,7 @@ describe('PlacementStore', () => {
     });
 
     it('keeps a dock selection made while a failed update waits for its ack', async () => {
-      const answer = holdNextReply();
+      const answer = socket.holdNextReply();
       store.selectShip(SHIP_TYPES.CARRIER);
       store.activateCell({ x: 0, y: 0 });
       store.selectShip(SHIP_TYPES.DESTROYER);
@@ -434,6 +420,23 @@ describe('PlacementStore', () => {
         orientation: ORIENTATIONS.HORIZONTAL,
         isPlaced: false,
       });
+    });
+  });
+
+  describe('PlacementStore with a STATE right behind the ack (ADR-0144)', () => {
+    it('replaces the draft with the STATE that answers the last update', async () => {
+      socket.holdReplies();
+      createStore();
+      store.selectShip(SHIP_TYPES.CARRIER);
+      store.activateCell(CARRIER.start);
+
+      socket.reply({ ok: true }, [
+        SERVER_EVENTS.STATE,
+        placementSnapshot(ROOM_ID, { myShips: [toPlacedShip(DESTROYER)] }),
+      ]);
+      await settle();
+
+      expect(store.draft()).toEqual([DESTROYER]);
     });
   });
 });

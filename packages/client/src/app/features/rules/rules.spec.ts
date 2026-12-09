@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FakeGameSocket, negotiationSnapshot, provideFakeGameSocket } from '../../../testing/fake-game-socket';
 import { createRoomId } from '../../../testing/session-fixtures';
-import { TRANSPORT_ERRORS, type CommandResult } from '../../core/game-socket';
+import { TRANSPORT_ERRORS } from '../../core/game-socket';
 import { GameStateService } from '../../core/game-state';
 import { RULES_EDITORS, RULES_NOTICE_KINDS } from './rules-store';
 import { Rules } from './rules';
@@ -101,7 +101,7 @@ function sentRules(): unknown[] {
 
 beforeEach(() => {
   socket = new FakeGameSocket();
-  socket.emitWithAck.mockResolvedValue({ ok: true });
+  socket.answerWith({ ok: true });
   TestBed.configureTestingModule({ providers: [provideFakeGameSocket(socket)] });
 });
 
@@ -178,12 +178,7 @@ describe('Rules', () => {
 
   it("re-syncs both switches with the room's rules after SALVO_WITH_EXTRA_TURN is refused (ADR-0087)", async () => {
     await render({ rulesVersion: 0 });
-    let answer: (result: CommandResult<typeof CLIENT_EVENTS.UPDATE_RULES>) => void = () => undefined;
-    socket.emitWithAck.mockReturnValueOnce(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
+    const answer = socket.holdNextReply();
 
     // The player turns salvo on while the opponent's extra turn on hit reaches the server first.
     toggle(RULES_TEXT.salvo).click();
@@ -250,7 +245,7 @@ describe('Rules', () => {
     [TRANSPORT_ERRORS.NOT_CONNECTED, RULES_TEXT.errors.NOT_CONNECTED],
   ])("shows the server's value again after %s, with the reason", async (error, message) => {
     await render();
-    socket.emitWithAck.mockResolvedValue({ ok: false, error });
+    socket.answerWith({ ok: false, error });
 
     const input = option(RULES_TEXT.turnTimeLimit, RULES_TEXT.secondsName(60));
     input.click();
@@ -264,7 +259,7 @@ describe('Rules', () => {
 
   it('keeps "Confirm rules" active after a failed edit, and confirms the version on screen', async () => {
     await render({ rulesVersion: 3 });
-    socket.emitWithAck.mockResolvedValueOnce({ ok: false, error: TRANSPORT_ERRORS.NOT_CONNECTED });
+    socket.answerNextWith({ ok: false, error: TRANSPORT_ERRORS.NOT_CONNECTED });
 
     toggle(RULES_TEXT.adjacentShips).click();
 
@@ -308,7 +303,7 @@ describe('Rules', () => {
 
   it('says the rules just changed on STALE_RULES, and lets the player confirm again', async () => {
     await render({ rulesVersion: 1 });
-    socket.emitWithAck.mockResolvedValueOnce({ ok: false, error: ERROR_CODES.STALE_RULES });
+    socket.answerNextWith({ ok: false, error: ERROR_CODES.STALE_RULES });
 
     confirmButton().click();
 

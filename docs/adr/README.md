@@ -134,5 +134,6 @@ One file per decision, numbered in order. `Dnn` in older notes, issues and commi
 | [ADR-0132](0132-ui-animations.md)                       | UI animations: CSS and native `animate.*`    | Accepted, 2026-12-01   |
 | [ADR-0133](0133-game-effects.md)                        | Shot effects in CSS, started by the event    | Accepted, 2026-12-01   |
 | [ADR-0134](0134-threejs-not-adopted.md)                 | three.js is not adopted                      | Accepted, 2026-12-01   |
+| [ADR-0144](0144-ack-hook-before-state.md)               | State recorded from the ack's own delivery   | Accepted, 2026-12-09   |
 
 A new decision gets the next number in a new file here; a change to the specification edits its topic document (see [Review & consolidation](../roadmap.md#review--consolidation)).
