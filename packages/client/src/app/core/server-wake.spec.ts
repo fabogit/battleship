@@ -35,10 +35,13 @@ function failAsWaking(): void {
   http.expectOne(HEALTH_URL).error(new ProgressEvent('error'), { status: 0 });
 }
 
+/** What a browser sees when the server refuses the page's origin: a 403 it may read, with the origin policy's body. */
+const ORIGIN_REFUSAL = { statusCode: 403, error: 'Forbidden', message: 'Origin not allowed' };
+
 // Written out on purpose (ADR-0043): renaming a key is a refactor, changing a value is not.
 describe('WAKE_STATUSES', () => {
   it('pins the values', () => {
-    expect(Object.values(WAKE_STATUSES)).toEqual(['idle', 'waking', 'awake', 'unreachable']);
+    expect(Object.values(WAKE_STATUSES)).toEqual(['idle', 'waking', 'awake', 'unreachable', 'origin-refused']);
   });
 });
 
@@ -66,6 +69,52 @@ describe('ServerWakeService', () => {
     http.expectOne(HEALTH_URL).flush(HEALTHY);
 
     await expect(isAwake).resolves.toBe(true);
+  });
+
+  describe('a refused origin (ADR-0145)', () => {
+    it('stops at the first /health answer that refuses it, without waiting for the cold start to time out', async () => {
+      const isAwake = service.wake();
+
+      http.expectOne(HEALTH_URL).flush(ORIGIN_REFUSAL, { status: 403, statusText: 'Forbidden' });
+
+      await expect(isAwake).resolves.toBe(false);
+      expect(service.status()).toBe(WAKE_STATUSES.ORIGIN_REFUSED);
+      await vi.advanceTimersByTimeAsync(GIVE_UP_AFTER_MS);
+      http.expectNone(HEALTH_URL);
+      expect(service.status()).toBe(WAKE_STATUSES.ORIGIN_REFUSED);
+    });
+
+    it('is told from a cold start that has failed before, and polls again when forced', async () => {
+      const first = service.wake();
+      failAsWaking();
+      await vi.advanceTimersToNextTimerAsync();
+      expect(service.status()).toBe(WAKE_STATUSES.WAKING);
+      http.expectOne(HEALTH_URL).flush(ORIGIN_REFUSAL, { status: 403, statusText: 'Forbidden' });
+      await expect(first).resolves.toBe(false);
+
+      const retried = service.wake({ isForced: true });
+      expect(service.status()).toBe(WAKE_STATUSES.WAKING);
+      http.expectOne(HEALTH_URL).flush(HEALTHY);
+
+      await expect(retried).resolves.toBe(true);
+      expect(service.status()).toBe(WAKE_STATUSES.AWAKE);
+    });
+
+    it.each([
+      ['a 403 with another body', '<html>Forbidden</html>', 403],
+      ['a 403 whose JSON is not the origin policy’s', { error: 'blocked' }, 403],
+      ['a 502 from a proxy', ORIGIN_REFUSAL, 502],
+      ['a 404', { statusCode: 404 }, 404],
+    ])('keeps waking on %s', async (_label, body, status) => {
+      const isAwake = service.wake();
+
+      http.expectOne(HEALTH_URL).flush(body, { status, statusText: 'No' });
+      await vi.advanceTimersToNextTimerAsync();
+
+      expect(service.status()).toBe(WAKE_STATUSES.WAKING);
+      http.expectOne(HEALTH_URL).flush(HEALTHY);
+      await expect(isAwake).resolves.toBe(true);
+    });
   });
 
   it('backs off exponentially, capped at 5 s between attempts', async () => {

@@ -101,13 +101,58 @@ describe('HTTP CORS', () => {
     expect(response.headers.get('access-control-allow-origin')).toBe(ALLOWED);
   });
 
-  it.each(['GET', 'OPTIONS'])('rejects %s from a foreign origin', async (method) => {
+  it('sends no CORS header to a request without an Origin header', async () => {
+    const response = await fetch(`${baseUrl}/health`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
+  // A page served from a refused origin reads this 403 instead of a network error (ADR-0145).
+  it.each(['/health', '/health?probe=1'])('lets a foreign origin read the refusal of GET %s', async (path) => {
+    const response = await fetch(`${baseUrl}${path}`, { headers: { origin: FOREIGN } });
+    expect(response.status).toBe(403);
+    expect(response.headers.get('access-control-allow-origin')).toBe(FOREIGN);
+    expect(response.headers.get('vary')).toBe('Origin');
+    expect(await response.json()).toEqual({ statusCode: 403, error: 'Forbidden', message: 'Origin not allowed' });
+  });
+
+  it('refuses a preview-shaped origin that is not allowed the same way', async () => {
+    const origin = 'https://a.b.battleship.pages.dev';
+    const response = await fetch(`${baseUrl}/health`, { headers: { origin } });
+    expect(response.status).toBe(403);
+    expect(response.headers.get('access-control-allow-origin')).toBe(origin);
+  });
+
+  // Only `GET` is the page's poll: the header is not for the methods Fastify adds or the preflight.
+  it.each(['HEAD', 'OPTIONS'])('names no origin in the refusal of %s /health', async (method) => {
     const response = await fetch(`${baseUrl}/health`, {
       method,
       headers: { origin: FOREIGN, 'access-control-request-method': 'GET' },
     });
     expect(response.status).toBe(403);
     expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    expect(response.headers.get('vary')).toBeNull();
+  });
+
+  it('gives the refusal of /health the body every other refusal has', async () => {
+    const health = await fetch(`${baseUrl}/health`, { headers: { origin: FOREIGN } });
+    const other = await fetch(`${baseUrl}/nope`, { headers: { origin: FOREIGN } });
+    expect(await health.text()).toBe(await other.text());
+  });
+
+  it.each([
+    ['GET', '/nope'],
+    ['GET', '/'],
+    ['POST', '/health'],
+    ['OPTIONS', '/health'],
+  ])('keeps refusing %s %s from a foreign origin without a CORS header', async (method, path) => {
+    const response = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: { origin: FOREIGN, 'access-control-request-method': 'GET' },
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    expect(response.headers.get('vary')).toBeNull();
     expect(await response.json()).toEqual({ statusCode: 403, error: 'Forbidden', message: 'Origin not allowed' });
   });
 });
@@ -184,6 +229,12 @@ describe('Socket.io handshake over plain HTTP', () => {
   ])('responds to origin %s with %i', async (origin, status) => {
     const response = await fetch(`${baseUrl}/socket.io/?EIO=4&transport=polling`, { headers: { origin } });
     expect(response.status).toBe(status);
+  });
+
+  it('gives a foreign origin no CORS header, so the handshake stays unreadable', async () => {
+    const response = await fetch(`${baseUrl}/socket.io/?EIO=4&transport=polling`, { headers: { origin: FOREIGN } });
+    expect(response.status).toBe(403);
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
   });
 });
 

@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Service, inject, signal } from '@angular/core';
 import type { HealthResponse } from '@battleship/core';
 import { firstValueFrom } from 'rxjs';
@@ -16,10 +16,15 @@ export const WAKE_STATUSES = {
   AWAKE: 'awake',
   /** No answer within `GIVE_UP_AFTER_MS`. */
   UNREACHABLE: 'unreachable',
+  /** The server answered, and refused this page's origin (ADR-0146). */
+  ORIGIN_REFUSED: 'origin-refused',
 } as const;
 
 /** One of the `WAKE_STATUSES`. */
 export type WakeStatus = (typeof WAKE_STATUSES)[keyof typeof WAKE_STATUSES];
+
+/** The HTTP status of the origin policy's refusal. */
+const HTTP_FORBIDDEN = 403;
 
 /** Delay before the first retry; doubles after every failed attempt up to `MAX_RETRY_DELAY_MS`. */
 export const FIRST_RETRY_DELAY_MS = 500;
@@ -42,10 +47,25 @@ export interface WakeOptions {
   readonly isForced?: boolean;
 }
 
+/** How one `GET /health` attempt ended. */
+const HEALTH_OUTCOMES = {
+  /** The server answered with a `HealthResponse`. */
+  HEALTHY: 'healthy',
+  /** The server answered, and its 403 says this page's origin is not allowed (ADR-0146). */
+  ORIGIN_REFUSED: 'origin-refused',
+  /** Anything else: no answer, a timeout, a CORS failure, Render's loading page. The server may still be waking. */
+  NOT_YET: 'not-yet',
+} as const;
+
+/** One of the `HEALTH_OUTCOMES`. */
+type HealthOutcome = (typeof HEALTH_OUTCOMES)[keyof typeof HEALTH_OUTCOMES];
+
 /**
  * Polls `GET /health` until the server answers, so the Socket.io connection is only opened on a
  * running server (docs/client.md#cold-start-handling). While Render spins up it serves its own HTML
- * page without CORS headers: every failed, non-JSON or unexpected response counts as "still waking".
+ * page without CORS headers: every failed, non-JSON or unexpected response counts as "still waking". The one exception
+ * is the server's own refusal of this page's origin, which it makes readable to that origin: the poll stops with
+ * `ORIGIN_REFUSED`, since waiting does not change it (ADR-0146).
  */
 @Service()
 export class ServerWakeService {
@@ -66,7 +86,8 @@ export class ServerWakeService {
    * Starts polling, or joins the poll in progress; returns at once when the server already answered, unless forced. A
    * poll that gave up does not stop later calls from starting a new one.
    * @param options `isForced` polls again after the server answered.
-   * @returns Resolves `true` once the server is up, `false` after `GIVE_UP_AFTER_MS` without an answer; never rejects.
+   * @returns Resolves `true` once the server is up, `false` after `GIVE_UP_AFTER_MS` without an answer or as soon as the
+   * server refuses this page's origin; never rejects.
    */
   wake(options: WakeOptions = {}): Promise<boolean> {
     if (this.statusSignal() === WAKE_STATUSES.AWAKE && options.isForced !== true) {
@@ -96,8 +117,8 @@ export class ServerWakeService {
 
   /**
    * Retries `/health` with exponential backoff until it answers or `GIVE_UP_AFTER_MS` passes, setting `status` to
-   * `WAKING`, then `AWAKE` or `UNREACHABLE`.
-   * @returns Whether the server answered before the deadline.
+   * `WAKING`, then `AWAKE`, `UNREACHABLE` or, at the first refusal of this page's origin, `ORIGIN_REFUSED`.
+   * @returns Whether the server answered, and accepted this origin, before the deadline.
    */
   private async poll(): Promise<boolean> {
     this.statusSignal.set(WAKE_STATUSES.WAKING);
@@ -110,9 +131,14 @@ export class ServerWakeService {
       }
       // Render holds `/health` open until the instance is ready, so an attempt may use all the time left;
       // the backoff only spaces out fast failures (CORS errors, its loading page).
-      if (await this.isHealthy(remaining)) {
+      const outcome = await this.attempt(remaining);
+      if (outcome === HEALTH_OUTCOMES.HEALTHY) {
         this.statusSignal.set(WAKE_STATUSES.AWAKE);
         return true;
+      }
+      if (outcome === HEALTH_OUTCOMES.ORIGIN_REFUSED) {
+        this.statusSignal.set(WAKE_STATUSES.ORIGIN_REFUSED);
+        return false;
       }
       await sleep(Math.min(delay, deadline - Date.now()));
     }
@@ -121,17 +147,31 @@ export class ServerWakeService {
   /**
    * Makes one attempt.
    * @param timeoutMs How long the request may stay open: the time left before the deadline.
-   * @returns Whether the server answered with a `HealthResponse`; network errors, timeouts, CORS failures and Render's
-   * loading page all count as not yet.
+   * @returns How it ended. Network errors, timeouts, CORS failures and Render's loading page all count as not yet.
    */
-  private async isHealthy(timeoutMs: number): Promise<boolean> {
+  private async attempt(timeoutMs: number): Promise<HealthOutcome> {
     try {
       const body = await firstValueFrom(this.http.get<unknown>(this.healthUrl, { timeout: timeoutMs }));
-      return isHealthResponse(body);
-    } catch {
-      return false;
+      return isHealthResponse(body) ? HEALTH_OUTCOMES.HEALTHY : HEALTH_OUTCOMES.NOT_YET;
+    } catch (error) {
+      return isOriginRefusal(error) ? HEALTH_OUTCOMES.ORIGIN_REFUSED : HEALTH_OUTCOMES.NOT_YET;
     }
   }
+}
+
+/**
+ * Tells the server's refusal of this page's origin from every other failure. The browser lets a page read a 403 only
+ * when it carries `Access-Control-Allow-Origin` for its origin, which only the server's origin policy sends, and only on
+ * `/health` (ADR-0145, ADR-0146). The body is checked as well, like the success path's: a 403 from anywhere else is not it.
+ * @param error What the request failed with.
+ * @returns Whether it is a 403 with the origin policy's JSON body.
+ */
+function isOriginRefusal(error: unknown): boolean {
+  if (!(error instanceof HttpErrorResponse) || error.status !== HTTP_FORBIDDEN) {
+    return false;
+  }
+  const body: unknown = error.error;
+  return typeof body === 'object' && body !== null && 'statusCode' in body && body.statusCode === HTTP_FORBIDDEN;
 }
 
 /**

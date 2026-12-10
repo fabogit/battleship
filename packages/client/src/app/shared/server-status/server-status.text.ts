@@ -6,6 +6,10 @@ export interface ServerStatusText {
   readonly wakingHint: string;
   /** After the poll gave up. */
   readonly unreachable: string;
+  /** After the server refused this page's origin on `/health` (ADR-0146). */
+  readonly originRefused: string;
+  /** Under `originRefused`: what to tell the person who runs the site. */
+  readonly originRefusedHint: string;
   /** While the socket opens for the first time. */
   readonly connecting: string;
   /** While Socket.io retries after an open connection dropped. */
@@ -36,7 +40,7 @@ export interface ServerStatusText {
   readonly refused: string;
   /** When the socket gave up otherwise: closed by the server without a reason. */
   readonly disconnected: string;
-  /** The button that starts over after `unreachable`, `refused` or `disconnected`. */
+  /** The button that starts over after `unreachable`, `originRefused`, `refused` or `disconnected`. */
   readonly retry: string;
 }
 
@@ -48,6 +52,8 @@ export const SERVER_STATUS_TEXT: ServerStatusText = {
   waking: 'Waking up the server…',
   wakingHint: 'A sleeping server usually takes about half a minute to start.',
   unreachable: 'The server is not responding.',
+  originRefused: 'This site is not allowed to use the server.',
+  originRefusedHint: 'The server does not list this address as an allowed origin. Whoever runs the site has to add it.',
   connecting: 'Connecting…',
   reconnecting: 'Connection lost. Reconnecting…',
   seatKept: (minutes) => `Your seat is kept for ${String(minutes)} minutes after you lose the connection.`,

@@ -68,6 +68,13 @@ export class ServerStatus {
           : pending(this.text.waking, [this.text.wakingHint]);
       case WAKE_STATUSES.UNREACHABLE:
         return { message: this.text.unreachable, tone: STATUS_TONES.ERROR, details: [], canRetry: true };
+      case WAKE_STATUSES.ORIGIN_REFUSED:
+        return {
+          message: this.text.originRefused,
+          tone: STATUS_TONES.ERROR,
+          details: [this.text.originRefusedHint],
+          canRetry: true,
+        };
       case WAKE_STATUSES.AWAKE:
         return this.socketLine(isRestarting);
     }
