@@ -14,4 +14,5 @@ date: 2026-10-04
 ## Links
 
 - Added on 2026-10-04 during the Phase 0 server spike ([#3](https://github.com/fabogit/battleship/issues/3)).
+- Amended on 2026-12-10 ([#114](https://github.com/fabogit/battleship/issues/114)): the 403 of `GET /health` alone carries `Access-Control-Allow-Origin: <the refused origin>` and `Vary: Origin`, so a refused page can read it; every other refusal is unchanged ([ADR-0145](0145-refused-origin-readable-on-health.md)).
 - Spec: [Development: Monorepo topology](../development.md#monorepo-topology) · [Deployment: Backend (Render)](../deployment.md#backend-render) · [Client: Cold-start handling](../client.md#cold-start-handling)

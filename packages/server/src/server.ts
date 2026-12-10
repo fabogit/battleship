@@ -5,7 +5,7 @@ import { systemClock, type Clock } from './clock.js';
 import { createOriginMatcher } from './origins.js';
 import echo from './plugins/echo.js';
 import handshake from './plugins/handshake.js';
-import originPolicy from './plugins/origin-policy.js';
+import originPolicy, { HEALTH_PATH } from './plugins/origin-policy.js';
 import rateLimit from './plugins/rate-limit.js';
 import roomHandlers from './plugins/room-handlers.js';
 import socketIo from './plugins/socket-io.js';
@@ -59,7 +59,7 @@ export function createServer(options: ServerOptions): FastifyInstance {
   const isVerbose = VERBOSE_LEVELS.includes(app.log.level);
 
   // Render's health check hits this every few seconds: unless verbose, keep it out of the logs unless something goes wrong.
-  app.get('/health', isVerbose ? {} : { logLevel: 'warn' }, (): HealthResponse => ({
+  app.get(HEALTH_PATH, isVerbose ? {} : { logLevel: 'warn' }, (): HealthResponse => ({
     status: 'ok',
     uptime: process.uptime(),
   }));

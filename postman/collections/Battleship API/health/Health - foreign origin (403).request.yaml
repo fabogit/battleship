@@ -1,6 +1,6 @@
 $kind: http-request
 name: 'Health — foreign origin (403)'
-description: 'Foreign origins get a plain 403 from the `onRequest` hook (ADR-0021).'
+description: 'Foreign origins get a plain 403 from the `onRequest` hook (ADR-0021). Only this route names the refused origin in the CORS header, so a page can read the refusal (ADR-0145).'
 url: '{{baseUrl}}/health'
 method: GET
 order: 4000
@@ -14,7 +14,8 @@ scripts:
       pm.test('Fastify rejects before the route runs', () => {
         pm.expect(pm.response.json().message).to.eql('Origin not allowed');
       });
-      pm.test('no CORS header', () => {
-        pm.expect(pm.response.headers.has('Access-Control-Allow-Origin')).to.be.false;
+      pm.test('the refused origin is readable by its page (ADR-0145)', () => {
+        pm.expect(pm.response.headers.get('Access-Control-Allow-Origin')).to.eql(pm.variables.get('foreignOrigin'));
+        pm.expect(pm.response.headers.get('Vary')).to.eql('Origin');
       });
     language: text/javascript

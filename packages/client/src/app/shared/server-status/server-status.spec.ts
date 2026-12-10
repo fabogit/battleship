@@ -84,6 +84,38 @@ describe('ServerStatus', () => {
     expect(wake.wake).toHaveBeenCalledTimes(2);
   });
 
+  it('says the site is not allowed, apart from a sleeping server, and never opens the socket (ADR-0145)', async () => {
+    wake.wake.mockImplementation(() => {
+      wake.status.set(WAKE_STATUSES.ORIGIN_REFUSED);
+      return Promise.resolve(false);
+    });
+
+    const status = await render();
+
+    expect(status.textContent).toContain(SERVER_STATUS_TEXT.originRefused);
+    expect(status.textContent).toContain(SERVER_STATUS_TEXT.originRefusedHint);
+    expect(status.textContent).not.toContain(SERVER_STATUS_TEXT.waking);
+    expect(status.textContent).not.toContain(SERVER_STATUS_TEXT.unreachable);
+    expect(status.querySelector('p')?.className).toBe(STATUS_TONES.ERROR);
+    expect(socket.connect).not.toHaveBeenCalled();
+  });
+
+  it('polls again from the retry button after a refused origin', async () => {
+    wake.wake.mockImplementation(() => {
+      wake.status.set(WAKE_STATUSES.ORIGIN_REFUSED);
+      return Promise.resolve(false);
+    });
+    const status = await render();
+
+    serverUp();
+    status.querySelector('button')?.click();
+
+    await vi.waitFor(() => {
+      expect(socket.connect).toHaveBeenCalledOnce();
+    });
+    expect(wake.wake).toHaveBeenLastCalledWith({ isForced: true });
+  });
+
   it('connects once the server is awake', async () => {
     serverUp();
 
