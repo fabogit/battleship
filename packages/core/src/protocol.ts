@@ -355,6 +355,11 @@ export interface BattleSnapshot {
   readonly isPaused: boolean;
   /** Turns each player timed out in a row; `MAX_CONSECUTIVE_AFK_TURNS` forfeits (ADR-0009). */
   readonly afkCount: PerPlayer<number>;
+  /**
+   * Time left before the match ends with the reason `TIME_LIMIT`, `MAX_MATCH_MS` after it started (ADR-0141). Unlike
+   * the turn, it keeps going down while paused.
+   */
+  readonly matchRemainingMs: number;
 }
 
 /**
@@ -362,7 +367,7 @@ export interface BattleSnapshot {
  * boards as one that watched the match (ADR-0064).
  */
 export interface GameOverSnapshot {
-  /** `null` only when the reason is `ABANDONED`. */
+  /** `null` when the reason is `ABANDONED`, and for `TIME_LIMIT` with equal hits. */
   readonly winner: Seat | null;
   /** How the match ended (docs/server.md#game-over--rematch). */
   readonly reason: GameOverReason;
@@ -379,6 +384,11 @@ export interface GameOverSnapshot {
    * at once, and the other gets a `WAITING_FOR_OPPONENT` snapshot instead (ADR-0123).
    */
   readonly rematch: PerPlayer<RecordedRematchChoice | null>;
+  /**
+   * Whether the room offers a rematch: `false` when the match ended after the room was `MAX_ROOM_AGE_MS` old, where a
+   * choice to play again is `NOT_ALLOWED` and only leaving is left (ADR-0142).
+   */
+  readonly isRematchOffered: boolean;
 }
 
 /**

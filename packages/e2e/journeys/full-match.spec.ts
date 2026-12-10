@@ -2,7 +2,7 @@ import { GAME_OVER_REASONS } from '@battleship/core';
 
 import { BATTLE_TEXT } from '../../client/src/app/features/battle/battle.text';
 import { test, expect } from '../src/fixtures.ts';
-import { ALL_CELLS, board, fire, firstShooter, mainHeading, shipCells, startBattle } from '../src/flows.ts';
+import { ALL_CELLS, board, fire, firstShooter, mainHeading, shipCells, startBattle, wonOrLost } from '../src/flows.ts';
 
 test('a full match from create and join to game over, with the fleet revealed', async ({
   openPlayer,
@@ -34,10 +34,12 @@ test('a full match from create and join to game over, with the fleet revealed', 
   }
 
   await expect(mainHeading(ada.page)).toHaveText(BATTLE_TEXT.wonHeading);
-  await expect(ada.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.FLEET_DESTROYED]('Grace', true))).toBeVisible();
+  await expect(
+    ada.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.FLEET_DESTROYED]('Grace', wonOrLost(true))),
+  ).toBeVisible();
   await expect(mainHeading(grace.page)).toHaveText(BATTLE_TEXT.lostHeading);
   await expect(
-    grace.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.FLEET_DESTROYED]('Ada', false)),
+    grace.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.FLEET_DESTROYED]('Ada', wonOrLost(false))),
   ).toBeVisible();
 
   // Grace never hit anything, so her Enemy waters now shows Ada's whole fleet, every ship one she did not find.

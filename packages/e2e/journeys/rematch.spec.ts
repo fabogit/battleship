@@ -21,6 +21,7 @@ import {
   shipCells,
   startBattle,
   turnHeadings,
+  wonOrLost,
 } from '../src/flows.ts';
 
 /** The rematch's words. */
@@ -131,7 +132,10 @@ test('one player leaves through the header link: home for them, the waiting scre
   await expect(ada.page.getByText(PRESENCE_TEXT.departed('Grace'))).toBeVisible();
   await expect(
     ada.page.getByText(
-      LOBBY_TEXT.lastMatch(true, false, BATTLE_TEXT.reasons[GAME_OVER_REASONS.SURRENDER]('Grace', true)),
+      LOBBY_TEXT.lastMatch(
+        { ...wonOrLost(true), reason: GAME_OVER_REASONS.SURRENDER },
+        BATTLE_TEXT.reasons[GAME_OVER_REASONS.SURRENDER]('Grace', wonOrLost(true)),
+      ),
     ),
   ).toBeVisible();
   await expect(ada.page.getByRole('textbox', { name: LOBBY_TEXT.linkLabel })).toHaveValue(roomUrl);
@@ -161,7 +165,10 @@ test('a surrender on the way out of the match: the opponent wins, then waits for
   // The victory stays readable on the waiting screen (decision 4).
   await expect(
     ada.page.getByText(
-      LOBBY_TEXT.lastMatch(true, false, BATTLE_TEXT.reasons[GAME_OVER_REASONS.SURRENDER]('Grace', true)),
+      LOBBY_TEXT.lastMatch(
+        { ...wonOrLost(true), reason: GAME_OVER_REASONS.SURRENDER },
+        BATTLE_TEXT.reasons[GAME_OVER_REASONS.SURRENDER]('Grace', wonOrLost(true)),
+      ),
     ),
   ).toBeVisible();
 });

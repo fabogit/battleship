@@ -1,6 +1,8 @@
 import { DestroyRef, Service, computed, inject, signal, type Signal } from '@angular/core';
 import {
+  GAME_OVER_REASONS,
   ROOM_PHASES,
+  countHits,
   SERVER_EVENTS,
   type Coordinate,
   type DiceRolledPayload,
@@ -39,13 +41,23 @@ export interface ReceivedDiceRoll extends DiceRolledPayload {
   readonly receivedAt: number;
 }
 
+/** How a match ended for the receiver, in the numbers the game-over words need (ADR-0141). */
+export interface MatchResult {
+  /** Whether the receiver won; `false` for a match without a winner (`ABANDONED`, a `TIME_LIMIT` draw). */
+  readonly hasWon: boolean;
+  /** Whether the match was a draw: it reached `MAX_MATCH_MS` with as many hits on each fleet. */
+  readonly isDraw: boolean;
+  /** The receiver's hits on the opponent's fleet, from the shots of the game-over snapshot. */
+  readonly myHits: number;
+  /** The opponent's hits on the receiver's fleet, from the shots of the game-over snapshot. */
+  readonly opponentHits: number;
+}
+
 /**
  * The result of the match a player left at game over, as the one left behind saw it (ADR-0126). The client keeps it from
  * the room's last game-over snapshot; the server sends nothing of the match once a seat is freed, so a reload loses it.
  */
-export interface DepartedMatch {
-  /** Whether the receiver won; `false` for a match without a winner (`ABANDONED`). */
-  readonly hasWon: boolean;
+export interface DepartedMatch extends MatchResult {
   /** How the match ended. */
   readonly reason: GameOverReason;
 }
@@ -104,8 +116,14 @@ const OPPONENT_FORFEIT: CountdownSource = {
   isFrozen: () => false,
 };
 
+/** The match's time limit, `MAX_MATCH_MS` from its start (ADR-0141); runs regardless of pause, unlike the turn. */
+const MATCH: CountdownSource = {
+  remainingMs: (snapshot) => snapshot.battle?.matchRemainingMs ?? null,
+  isFrozen: () => false,
+};
+
 /** Every countdown, to find the longest one still running after a snapshot. */
-const COUNTDOWNS: readonly CountdownSource[] = [TURN, PLACEMENT, START, OPPONENT_FORFEIT];
+const COUNTDOWNS: readonly CountdownSource[] = [TURN, PLACEMENT, START, OPPONENT_FORFEIT, MATCH];
 
 /**
  * Holds the latest `STATE` snapshot, the client's single source of truth, and derives what the views need from it
@@ -215,11 +233,23 @@ export class GameStateService {
    */
   readonly departedMatch = computed(() => this.synced()?.departedMatch ?? null);
 
-  /** Whether the receiver won; `null` until game over, `false` for a match without a winner (`ABANDONED`). */
+  /** Whether the receiver won; `null` until game over, `false` for a match without a winner (`ABANDONED`, a draw). */
   readonly hasWon = computed(() => {
     const snapshot = this.snapshot();
     return snapshot?.gameOver ? snapshot.gameOver.winner === snapshot.me.seat : null;
   });
+
+  /** How the match ended for the receiver, with both players' hits (ADR-0141); `null` until game over. */
+  readonly matchResult = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot === null ? null : toMatchResult(snapshot);
+  });
+
+  /**
+   * Time left before the match ends with `TIME_LIMIT`, in ms (ADR-0141); `null` outside battle. Never frozen: it keeps
+   * going down while the match is paused.
+   */
+  readonly matchRemainingMs = this.countdown(MATCH);
 
   /** Time left in the current turn, in ms; frozen while paused, `null` outside battle and during the dice animation. */
   readonly turnRemainingMs = this.countdown(TURN);
@@ -341,11 +371,29 @@ export class GameStateService {
 }
 
 /**
+ * How a game-over snapshot says the match ended (ADR-0141).
+ * @param snapshot A snapshot of the receiver.
+ * @returns Whether the receiver won or the match was drawn, and both players' hits; `null` outside `GAME_OVER`.
+ */
+function toMatchResult(snapshot: PlayerStateSnapshot): MatchResult | null {
+  const { gameOver } = snapshot;
+  if (gameOver === null) {
+    return null;
+  }
+  return {
+    hasWon: gameOver.winner === snapshot.me.seat,
+    isDraw: gameOver.winner === null && gameOver.reason === GAME_OVER_REASONS.TIME_LIMIT,
+    myHits: countHits({ ships: gameOver.opponentShips, shots: gameOver.outgoingShots }),
+    opponentHits: countHits({ ships: gameOver.myShips, shots: gameOver.incomingShots }),
+  };
+}
+
+/**
  * The result a game-over snapshot shows, for the player left behind once the other leaves (ADR-0126).
  * @param snapshot The snapshot before the seat was freed.
- * @returns Whether the receiver won and why the match ended, or `null` outside `GAME_OVER`.
+ * @returns The result and why the match ended, or `null` outside `GAME_OVER`.
  */
 function toDepartedMatch(snapshot: PlayerStateSnapshot): DepartedMatch | null {
-  const { gameOver } = snapshot;
-  return gameOver === null ? null : { hasWon: gameOver.winner === snapshot.me.seat, reason: gameOver.reason };
+  const result = toMatchResult(snapshot);
+  return result === null || snapshot.gameOver === null ? null : { ...result, reason: snapshot.gameOver.reason };
 }

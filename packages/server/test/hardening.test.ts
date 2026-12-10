@@ -90,14 +90,15 @@ describe('room closing', () => {
       playerSecret: string;
     };
     await leave(alice);
-    // The waiting TTL and Alice's forfeit.
-    expect(clock.pendingCount).toBe(2);
+    // The waiting TTL, the room's age (ADR-0142) and Alice's forfeit.
+    expect(clock.pendingCount).toBe(3);
     clock.advance(DISCONNECT_FORFEIT_MS - 1);
 
     const back = await player({ roomId: created.roomId, playerSecret: created.playerSecret });
     // The return's STATE follows the timers' review.
     await back.inbox.state();
-    expect(clock.pendingCount).toBe(1);
+    // The waiting TTL and the room's age; the forfeit timer is gone.
+    expect(clock.pendingCount).toBe(2);
     clock.advance(DISCONNECT_FORFEIT_MS);
     expect(rooms.get(created.roomId)?.phase).toBe(ROOM_PHASES.WAITING_FOR_OPPONENT);
   });

@@ -50,12 +50,12 @@ const EDITED_RULES = { ...DEFAULT_RULES, timeoutAction: TIMEOUT_ACTIONS.PASS_TUR
 /** A match P1 won on its last shot, both players connected, played with `DEFAULT_RULES` at version 0. */
 function gameOverRoom(): GameOverRoom {
   const state = battleRoom();
-  return endMatch(state, state.battle, SEATS.P1, GAME_OVER_REASONS.FLEET_DESTROYED);
+  return endMatch(state, state.battle, SEATS.P1, GAME_OVER_REASONS.FLEET_DESTROYED, NOW);
 }
 
 /** A match P2 surrendered, played with `EDITED_RULES` at version 1. */
 function editedGameOverRoom(): GameOverRoom {
-  return surrender(battleRoomWith(EDITED_RULES), SEATS.P2);
+  return surrender(battleRoomWith(EDITED_RULES), SEATS.P2, NOW);
 }
 
 /** Expects a choice to be accepted. */
@@ -136,6 +136,7 @@ describe('REMATCH_CHOICE to play again (ADR-0123, ADR-0124)', () => {
       rulesVersion: 1,
       players: state.players,
       disconnectedAt: { P1: null, P2: null },
+      createdAt: NOW,
       fleets: { P1: { ships: [], hasConfirmed: false }, P2: { ships: [], hasConfirmed: false } },
       deadline: LATER + PLACEMENT_TIME_LIMIT_MS,
       countdownEndsAt: null,
@@ -161,6 +162,7 @@ describe('REMATCH_CHOICE to play again (ADR-0123, ADR-0124)', () => {
       rulesVersion: 1,
       players: state.players,
       disconnectedAt: { P1: null, P2: null },
+      createdAt: NOW,
       hasConfirmedRules: { P1: false, P2: false },
     });
     expect(projectSnapshot(resolved, SEATS.P2, LATER)).toMatchObject({
@@ -291,9 +293,10 @@ describe('REMATCH_CHOICE LEAVE (ADR-0123)', () => {
         rulesVersion: 0,
         players: { [seat]: null, [stayer]: state.players[stayer] },
         disconnectedAt: { P1: null, P2: null },
+        createdAt: NOW,
       },
     });
-    expect(leaveRoom(state, seat)).toEqual({ ok: true, state: left.state });
+    expect(leaveRoom(state, seat, NOW)).toEqual({ ok: true, state: left.state });
   });
 
   it("drops the other player's choice and keeps the rules and version for the next joiner", () => {
@@ -305,6 +308,7 @@ describe('REMATCH_CHOICE LEAVE (ADR-0123)', () => {
       rulesVersion: 1,
       players: { P1: chosen.players.P1, P2: null },
       disconnectedAt: { P1: null, P2: null },
+      createdAt: NOW,
     });
   });
 
@@ -356,7 +360,7 @@ describe('REMATCH_CHOICE outside GAME_OVER', () => {
       error: ERROR_CODES.WRONG_PHASE,
     });
     // LEAVE_ROOM still frees the last seat, and the room closes.
-    expect(leaveRoom(left, SEATS.P2)).toEqual({ ok: true, state: null });
+    expect(leaveRoom(left, SEATS.P2, NOW)).toEqual({ ok: true, state: null });
   });
 });
 
@@ -379,7 +383,16 @@ describe('recordRematchChoice', () => {
       LATER,
     ) as NegotiationRoom;
     expect(Object.keys(resolved).sort()).toEqual(
-      ['disconnectedAt', 'hasConfirmedRules', 'phase', 'players', 'roomId', 'rules', 'rulesVersion'].sort(),
+      [
+        'createdAt',
+        'disconnectedAt',
+        'hasConfirmedRules',
+        'phase',
+        'players',
+        'roomId',
+        'rules',
+        'rulesVersion',
+      ].sort(),
     );
   });
 });

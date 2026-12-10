@@ -23,7 +23,9 @@ description: |-
      messages fire P1 then P2, so send P2's first when P2 starts. Each `FIRE` sends `SHOT_RESOLVED`, then `STATE`, to
      both. Edit the target before firing again: a cell already shot is `INVALID_TARGETS`. The saved rules give
      each turn 60 seconds with `PASS_TURN`: a turn not fired in time passes with no shot (a `STATE` only), and the
-     third such turn in a row ends the match (`AFK_FORFEIT`), so fire within the minute when playing by hand.
+     third such turn in a row ends the match (`AFK_FORFEIT`), so fire within the minute when playing by hand. The
+     battle `STATE` carries `matchRemainingMs`: 90 minutes after the match started, paused or not, it ends with reason
+     `TIME_LIMIT`, won by the seat with more hits, or with no winner on equal hits (ADR-0141).
   6. `SET_PAUSED` (P1) while P2 is connected: `NOT_ALLOWED`; pausing needs the opponent away (step 9).
   7. `SURRENDER` (P1) during the match, on either player's turn and paused or not: the ack is `{ "ok": true }`, then a
      `STATE` in `GAME_OVER` won by P2 with reason `SURRENDER`, both seats kept (ADR-0116). `LEAVE_ROOM` during a match
@@ -53,7 +55,9 @@ description: |-
   A seat whose socket is gone is kept for 3 minutes, then forfeited; a room closes when its last player leaves or
   forfeits, a waiting one 10 minutes after it started waiting if nobody joins, one in rules negotiation 10 minutes
   after the join unless both players confirm the rules, a finished one 2 minutes after game over; a seat still in an
-  expiring room gets `ROOM_CLOSED` with the reason. The server answers `SERVER_FULL` while 50 rooms are open. More than 20 messages in one second from one connection are refused with `RATE_LIMITED`.
+  expiring room gets `ROOM_CLOSED` with the reason. A room starts no new match 3 hours after its creation: a match
+  ending later has `gameOver.isRematchOffered: false` and a `REMATCH_CHOICE` to play again is `NOT_ALLOWED`, and a
+  seat freed then closes the room with `ROOM_AGE` instead of waiting for a new opponent (ADR-0142). The server answers `SERVER_FULL` while 50 rooms are open. More than 20 messages in one second from one connection are refused with `RATE_LIMITED`.
   `packages/server/test/postman.test.ts` replays every saved message in this order inside `pnpm test`.
 url: '{{baseUrl}}?protocolVersion={{protocolVersion}}'
 events:
@@ -73,7 +77,7 @@ events:
     description: The server is restarting; any match in progress is lost (docs/deployment.md#backend-render).
     subscribeOnConnect: true
   - name: ROOM_CLOSED
-    description: The server closed this seat's room, with the reason (`WAITING_TTL`, `NEGOTIATION_TTL`, `GAME_OVER_TTL`, `SERVER_ERROR`); the socket stays connected in no room (ADR-0097, ADR-0103, ADR-0105).
+    description: The server closed this seat's room, with the reason (`WAITING_TTL`, `NEGOTIATION_TTL`, `GAME_OVER_TTL`, `SERVER_ERROR`, `ROOM_AGE`); the socket stays connected in no room (ADR-0097, ADR-0103, ADR-0105, ADR-0142).
     subscribeOnConnect: true
 settings:
   version: '4'

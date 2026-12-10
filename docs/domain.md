@@ -6,7 +6,7 @@ The domain lives in `packages/core`; each section covers one of its modules: `co
 
 | Constant                       | Value                               | Notes                                                                                                                                                                                                                         |
 | ------------------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PROTOCOL_VERSION`             | `8`                                 | Bumped on any breaking protocol change                                                                                                                                                                                        |
+| `PROTOCOL_VERSION`             | `9`                                 | Bumped on any breaking protocol change                                                                                                                                                                                        |
 | `BOARD_SIZE`                   | `10`                                |                                                                                                                                                                                                                               |
 | `PLACEMENT_TIME_LIMIT_MS`      | `60_000`                            | Re-evaluate after mobile playtesting                                                                                                                                                                                          |
 | `START_COUNTDOWN_MS`           | `5_000`                             | Capped by remaining placement time                                                                                                                                                                                            |
@@ -16,6 +16,8 @@ The domain lives in `packages/core`; each section covers one of its modules: `co
 | `GAME_OVER_TTL_MS`             | `120_000`                           | Room in `GAME_OVER` without a resolved rematch, counted from the end of the match; choices do not restart it ([ADR-0123](adr/0123-rematch-choices-and-leave.md))                                                              |
 | `WAITING_TTL_MS`               | `600_000`                           | Room in `WAITING_FOR_OPPONENT` that nobody joins, counted from each entry into that phase, its player connected or not ([ADR-0096](adr/0096-waiting-ttl.md))                                                                  |
 | `NEGOTIATION_TTL_MS`           | `600_000`                           | Room in `RULES_NEGOTIATION` whose players have not both confirmed, counted from each entry into that phase; edits and confirmations do not restart it ([ADR-0102](adr/0102-negotiation-ttl.md))                               |
+| `MAX_MATCH_MS`                 | `5_400_000`                         | 90 min from the entry into `IN_PROGRESS`, pauses included; the match then ends `TIME_LIMIT`, won on hits or drawn ([ADR-0141](adr/0141-match-time-limit.md))                                                                  |
+| `MAX_ROOM_AGE_MS`              | `10_800_000`                        | 3 h from the room's creation, never reset; a match that ends later offers no rematch, and the room never waits again ([ADR-0142](adr/0142-room-age.md))                                                                       |
 | `NICKNAME_MAX_LENGTH`          | `20`                                | Trimmed, non-empty, rendered as text only; counted in UTF-16 code units, like HTML `maxlength`                                                                                                                                |
 | `ROOM_ID_LENGTH`               | `8`                                 | Characters in a room id                                                                                                                                                                                                       |
 | `ROOM_ID_ALPHABET`             | `'23456789abcdefghjkmnpqrstuvwxyz'` | Digits and lowercase letters without `0`, `1`, `i`, `l`, `o`                                                                                                                                                                  |
@@ -127,6 +129,7 @@ export const GAME_OVER_REASONS = {
   AFK_FORFEIT: 'AFK_FORFEIT',
   DISCONNECT_FORFEIT: 'DISCONNECT_FORFEIT',
   ABANDONED: 'ABANDONED', // both players AFK — no winner
+  TIME_LIMIT: 'TIME_LIMIT', // MAX_MATCH_MS ran out: more hits wins, equal hits a draw with no winner (ADR-0141)
 } as const;
 export type GameOverReason = (typeof GAME_OVER_REASONS)[keyof typeof GAME_OVER_REASONS];
 
@@ -143,6 +146,7 @@ export const ROOM_CLOSED_REASONS = {
   NEGOTIATION_TTL: 'NEGOTIATION_TTL', // the rules not confirmed by both within NEGOTIATION_TTL_MS (ADR-0102)
   GAME_OVER_TTL: 'GAME_OVER_TTL', // GAME_OVER_TTL_MS after the match
   SERVER_ERROR: 'SERVER_ERROR', // the server failed after a change was stored (ADR-0105)
+  ROOM_AGE: 'ROOM_AGE', // past MAX_ROOM_AGE_MS, the room would have waited for a new opponent (ADR-0142)
 } as const; // sent with ROOM_CLOSED (ADR-0097)
 export type RoomClosedReason = (typeof ROOM_CLOSED_REASONS)[keyof typeof ROOM_CLOSED_REASONS];
 ```
@@ -251,6 +255,7 @@ export type TurnResolution =
 
 export function shotsAllowed(battle: Battle, rules: GameRules): number;
 export function countSurvivingShips(board: Board): number;
+export function countHits(board: Board): number; // ship cells fired at on this board: the TIME_LIMIT score (ADR-0141)
 export function validateTargets(targets: readonly Coordinate[], shots: readonly ShotResult[], count: number): TargetValidation;
 export function resolveTurn(battle: Battle, targets: readonly Coordinate[], rules: GameRules): TurnResolution;
 export function randomTargets(battle: Battle, count: number, rng: Rng, excluded?: readonly Coordinate[]): Coordinate[];

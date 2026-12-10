@@ -1,7 +1,7 @@
 import { DOCUMENT, Location } from '@angular/common';
 import { Component, computed, inject, input, signal, viewChild, type ElementRef } from '@angular/core';
 import { Router } from '@angular/router';
-import { GAME_OVER_REASONS, WAITING_TTL_MS } from '@battleship/core';
+import { WAITING_TTL_MS } from '@battleship/core';
 
 import type { DepartedMatch } from '../../core/game-state';
 import { wholeMinutes } from '../../shared/countdown';
@@ -94,8 +94,7 @@ export class Lobby {
       return null;
     }
     const { match, nickname } = departed;
-    const reason = BATTLE_TEXT.reasons[match.reason](nickname, match.hasWon);
-    return this.text.lastMatch(match.hasWon, match.reason === GAME_OVER_REASONS.ABANDONED, reason);
+    return this.text.lastMatch(match, BATTLE_TEXT.reasons[match.reason](nickname, match));
   });
 
   /** The absolute address of this room's page, `/r/<roomId>` under the app's base href (ADR-0049). */

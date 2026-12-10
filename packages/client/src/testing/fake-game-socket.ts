@@ -2,6 +2,7 @@ import { signal, type Provider } from '@angular/core';
 import {
   DEFAULT_RULES,
   GAME_OVER_REASONS,
+  MAX_MATCH_MS,
   PLACEMENT_TIME_LIMIT_MS,
   ROOM_PHASES,
   SEATS,
@@ -23,6 +24,7 @@ import {
   type CommandResult,
   type ConnectionStatus,
 } from '../app/core/game-socket';
+import type { MatchResult } from '../app/core/game-state';
 
 /** A server-event listener, widened so one map can hold every event's listeners. */
 type AnyListener = (payload: never) => void;
@@ -285,6 +287,7 @@ export function battleSnapshot(roomId: string, battle: Partial<BattleSnapshot> =
       turnRemainingMs: DEFAULT_RULES.turnTimeLimitSeconds * 1_000,
       isPaused: false,
       afkCount: { me: 0, opponent: 0 },
+      matchRemainingMs: MAX_MATCH_MS,
       ...battle,
     },
   };
@@ -309,9 +312,20 @@ export function gameOverSnapshot(roomId: string, gameOver: Partial<GameOverSnaps
       outgoingShots: [],
       opponentShips: [],
       rematch: { me: null, opponent: null },
+      isRematchOffered: true,
       ...gameOver,
     },
   };
+}
+
+/**
+ * How a match ended for the receiver, for the specs that word it: by default a win with no hits counted, as the empty
+ * fleets of `gameOverSnapshot` give.
+ * @param result Fields to override.
+ * @returns A new result on every call.
+ */
+export function matchResult(result: Partial<MatchResult> = {}): MatchResult {
+  return { hasWon: true, isDraw: false, myHits: 0, opponentHits: 0, ...result };
 }
 
 /** Both seats, for the specs that compare a seat with the receiver's: the creator's side alone hides a hardcoded `P1`. */

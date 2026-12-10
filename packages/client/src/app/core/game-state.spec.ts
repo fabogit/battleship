@@ -95,6 +95,7 @@ function battle(overrides: Partial<BattleSnapshot> = {}, opponent: PlayerView = 
       turnRemainingMs: 30_000,
       isPaused: false,
       afkCount: { me: 0, opponent: 0 },
+      matchRemainingMs: 5_400_000,
       ...overrides,
     },
   };
@@ -114,6 +115,7 @@ function gameOver(overrides: Partial<GameOverSnapshot> = {}): PlayerStateSnapsho
       outgoingShots: OUTGOING,
       opponentShips: [SUNK_DESTROYER],
       rematch: { me: null, opponent: null },
+      isRematchOffered: true,
       ...overrides,
     },
   };
@@ -281,6 +283,27 @@ describe('GameStateService', () => {
       expect(state.hasWon()).toBe(false);
     });
 
+    it.each(RECEIVER_SEATS)(
+      "counts both players' hits and tells a draw from an abandoned match, as %s (#133)",
+      (seat) => {
+        // `gameOver()` holds 2 shots of the receiver on the opponent's destroyer and 1 of the opponent's on the receiver's.
+        receive(fromSeat(seat, gameOver({ winner: seat, reason: GAME_OVER_REASONS.TIME_LIMIT })));
+        expect(state.matchResult()).toEqual({ hasWon: true, isDraw: false, myHits: 2, opponentHits: 1 });
+
+        receive(fromSeat(seat, gameOver({ winner: otherSeat(seat), reason: GAME_OVER_REASONS.TIME_LIMIT })));
+        expect(state.matchResult()).toMatchObject({ hasWon: false, isDraw: false });
+
+        receive(fromSeat(seat, gameOver({ winner: null, reason: GAME_OVER_REASONS.TIME_LIMIT })));
+        expect(state.matchResult()).toMatchObject({ hasWon: false, isDraw: true });
+
+        receive(fromSeat(seat, gameOver({ winner: null, reason: GAME_OVER_REASONS.ABANDONED })));
+        expect(state.matchResult()).toMatchObject({ hasWon: false, isDraw: false });
+
+        receive(fromSeat(seat, battle()));
+        expect(state.matchResult()).toBeNull();
+      },
+    );
+
     it('forgets the snapshot on clear()', () => {
       receive(battle());
 
@@ -344,23 +367,33 @@ describe('GameStateService', () => {
 
   describe('a player who left at game over (#36, ADR-0126)', () => {
     it.each([
-      ['won', SEATS.P1, GAME_OVER_REASONS.SURRENDER, true],
-      ['lost', SEATS.P2, GAME_OVER_REASONS.FLEET_DESTROYED, false],
-      ['abandoned', null, GAME_OVER_REASONS.ABANDONED, false],
-    ] as const)('keeps the result of a match the receiver %s, with who left', (_case, winner, reason, hasWon) => {
-      receive(gameOver({ winner, reason }));
-      receive(waiting());
+      ['won', SEATS.P1, GAME_OVER_REASONS.SURRENDER, true, false],
+      ['lost', SEATS.P2, GAME_OVER_REASONS.FLEET_DESTROYED, false, false],
+      ['abandoned', null, GAME_OVER_REASONS.ABANDONED, false, false],
+      ['drew', null, GAME_OVER_REASONS.TIME_LIMIT, false, true],
+    ] as const)(
+      'keeps the result of a match the receiver %s, with who left',
+      (_case, winner, reason, hasWon, isDraw) => {
+        receive(gameOver({ winner, reason }));
+        receive(waiting());
 
-      expect(state.opponentDeparted()).toBe('Grace');
-      expect(state.departedMatch()).toEqual({ hasWon, reason });
-    });
+        expect(state.opponentDeparted()).toBe('Grace');
+        expect(state.departedMatch()).toEqual({ hasWon, isDraw, myHits: 2, opponentHits: 1, reason });
+      },
+    );
 
     it('keeps it while the seat stays free, and drops it once someone takes the seat', () => {
       receive(gameOver());
       receive(waiting());
       receive({ ...waiting(), me: { ...ME, isConnected: true } });
 
-      expect(state.departedMatch()).toEqual({ hasWon: true, reason: GAME_OVER_REASONS.FLEET_DESTROYED });
+      expect(state.departedMatch()).toEqual({
+        hasWon: true,
+        isDraw: false,
+        myHits: 2,
+        opponentHits: 1,
+        reason: GAME_OVER_REASONS.FLEET_DESTROYED,
+      });
 
       receive({ ...placement(), opponent: { ...OPPONENT, nickname: 'Linus' } });
       expect(state.departedMatch()).toBeNull();
@@ -384,7 +417,13 @@ describe('GameStateService', () => {
       receive(gameOver({ winner: SEATS.P2, reason: GAME_OVER_REASONS.DISCONNECT_FORFEIT }));
       receive({ ...waiting(), me: { ...ME } });
 
-      expect(state.departedMatch()).toEqual({ hasWon: false, reason: GAME_OVER_REASONS.DISCONNECT_FORFEIT });
+      expect(state.departedMatch()).toEqual({
+        hasWon: false,
+        isDraw: false,
+        myHits: 2,
+        opponentHits: 1,
+        reason: GAME_OVER_REASONS.DISCONNECT_FORFEIT,
+      });
     });
 
     it('keeps none after a reload, or from another room', () => {
@@ -433,7 +472,7 @@ describe('GameStateService', () => {
     });
 
     it('stops at zero and stops ticking', () => {
-      receive(battle({ turnRemainingMs: 1_000 }));
+      receive(battle({ turnRemainingMs: 1_000, matchRemainingMs: 1_000 }));
 
       vi.advanceTimersByTime(5_000);
 
@@ -450,8 +489,34 @@ describe('GameStateService', () => {
       expect(state.opponentForfeitRemainingMs()).toBe(DISCONNECT_FORFEIT_MS - 10_000);
     });
 
+    it('keeps counting the match down while paused, and ticks for it after the turn is held still (#133)', () => {
+      receive(battle({ turnRemainingMs: 12_000, matchRemainingMs: 600_000, isPaused: true }, OPPONENT_AWAY));
+      expect(state.matchRemainingMs()).toBe(600_000);
+
+      vi.advanceTimersByTime(10_000);
+
+      expect(state.turnRemainingMs()).toBe(12_000);
+      expect(state.matchRemainingMs()).toBe(590_000);
+    });
+
+    it('counts the match down beside the turn, re-syncs to every snapshot, and has none outside battle (#133)', () => {
+      receive(battle({ turnRemainingMs: 30_000, matchRemainingMs: 90_000 }));
+      vi.advanceTimersByTime(30_000);
+      expect(state.matchRemainingMs()).toBe(60_000);
+
+      receive(battle({ matchRemainingMs: 45_000 }));
+      expect(state.matchRemainingMs()).toBe(45_000);
+
+      vi.advanceTimersByTime(50_000);
+      expect(state.matchRemainingMs()).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+
+      receive(gameOver());
+      expect(state.matchRemainingMs()).toBeNull();
+    });
+
     it('has no turn countdown during the dice animation', () => {
-      receive(battle({ turnRemainingMs: null }));
+      receive(battle({ turnRemainingMs: null, matchRemainingMs: 0 }));
 
       expect(state.turnRemainingMs()).toBeNull();
       expect(vi.getTimerCount()).toBe(0);

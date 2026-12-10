@@ -123,6 +123,13 @@ interface CommandContext {
    */
   readonly closeRoom: (roomId: string, reason: string) => void;
   /**
+   * Closes a room that is back in `WAITING_FOR_OPPONENT` past `MAX_ROOM_AGE_MS` (ADR-0142), with the `ROOM_CLOSED`
+   * reason `ROOM_AGE` to the player left in it, before any `STATE` of the waiting room goes out.
+   * @param roomId The room a seat was just freed in.
+   * @returns Whether the room was closed.
+   */
+  readonly closeIfAged: (roomId: string) => boolean;
+  /**
    * Runs work that follows a change already stored in a room, containing a throw to that room (ADR-0104): the error is
    * logged as "Room failed" and the room closes with the `ROOM_CLOSED` reason `SERVER_ERROR`.
    * @param roomId The room the work is for.
@@ -231,6 +238,9 @@ export default fp<RoomHandlersOptions>(
         closeRoom(roomId, ROOM_TIMER_KINDS.DISCONNECT_FORFEIT);
         return;
       }
+      if (closeIfAged(roomId)) {
+        return;
+      }
       if (forfeited.state.phase !== before?.phase) {
         app.log.info({ roomId, phase: forfeited.state.phase }, 'Room phase changed');
       }
@@ -293,6 +303,33 @@ export default fp<RoomHandlersOptions>(
       reviewTimers(roomId);
     };
 
+    /**
+     * Ends a room's match when its `MATCH` timer fires (ADR-0141): the seat with more hits wins with `TIME_LIMIT`, or
+     * nobody on equal hits, and each seated socket gets the game-over `STATE`.
+     * @param roomId The room whose `MATCH` timer ran out.
+     */
+    const runMatchTimer = (roomId: string): void => {
+      const at = clock.now();
+      const ended = rooms.timeOutMatchDue(roomId, at);
+      if (ended === undefined) {
+        reviewTimers(roomId);
+        return;
+      }
+      app.log.info({ roomId, winner: ended.winner }, 'Match timed out');
+      app.log.info({ roomId, phase: ended.phase }, 'Room phase changed');
+      sendState(io, ended, at);
+      reviewTimers(roomId);
+    };
+
+    const closeIfAged = (roomId: string): boolean => {
+      const closesAt = rooms.ageClosesAt(roomId);
+      if (closesAt === undefined || clock.now() < closesAt) {
+        return false;
+      }
+      expire(roomId, ROOM_TIMER_KINDS.ROOM_AGE, ROOM_CLOSED_REASONS.ROOM_AGE);
+      return true;
+    };
+
     const reviewTimers = (roomId: string): void => {
       const room = rooms.get(roomId);
       if (room === undefined) {
@@ -315,6 +352,25 @@ export default fp<RoomHandlersOptions>(
       } else {
         timers.start(roomId, ROOM_TIMER_KINDS.TURN, turnTimerAt, () => {
           runTurnTimer(roomId);
+        });
+      }
+      // The match clock runs through a pause, so its timer is set once per match and never stopped by one (ADR-0141).
+      const matchEnd = rooms.matchEndsAt(roomId);
+      if (matchEnd === undefined) {
+        timers.stop(roomId, ROOM_TIMER_KINDS.MATCH);
+      } else if (!timers.isRunning(roomId, ROOM_TIMER_KINDS.MATCH)) {
+        timers.start(roomId, ROOM_TIMER_KINDS.MATCH, matchEnd, () => {
+          runMatchTimer(roomId);
+        });
+      }
+      // A room waiting for an opponent never waits past its age, so it starts no new match (ADR-0142). One sent back
+      // to waiting after it is closed before its `STATE` goes out (`closeIfAged`); this covers one that reaches it there.
+      const ageEnd = rooms.ageClosesAt(roomId);
+      if (ageEnd === undefined) {
+        timers.stop(roomId, ROOM_TIMER_KINDS.ROOM_AGE);
+      } else {
+        timers.start(roomId, ROOM_TIMER_KINDS.ROOM_AGE, ageEnd, () => {
+          expire(roomId, ROOM_TIMER_KINDS.ROOM_AGE, ROOM_CLOSED_REASONS.ROOM_AGE);
         });
       }
       const pending = rooms.nextForfeit(roomId);
@@ -379,7 +435,15 @@ export default fp<RoomHandlersOptions>(
       return true;
     };
 
-    const context: CommandContext = { rooms, now: () => clock.now(), reviewTimers, syncPresence, closeRoom, contain };
+    const context: CommandContext = {
+      rooms,
+      now: () => clock.now(),
+      reviewTimers,
+      syncPresence,
+      closeRoom,
+      closeIfAged,
+      contain,
+    };
     io.on('connection', (socket) => {
       listenToCommands(io, socket, app.log.child({ socketId: socket.id }), context);
     });
@@ -404,7 +468,7 @@ function listenToCommands(
   io: GameServer,
   socket: GameSocket,
   log: FastifyBaseLogger,
-  { rooms, now, reviewTimers, syncPresence, closeRoom, contain }: CommandContext,
+  { rooms, now, reviewTimers, syncPresence, closeRoom, closeIfAged, contain }: CommandContext,
 ): void {
   /**
    * Logs a refused command and sends the error back. The violation of `INVALID_PLACEMENT` and `INVALID_TARGETS` is
@@ -498,6 +562,9 @@ function listenToCommands(
       closeRoom(roomId, reason);
       return;
     }
+    if (closeIfAged(roomId)) {
+      return;
+    }
     if (state.phase !== before?.phase) {
       log.info({ roomId, phase: state.phase }, 'Room phase changed');
     }
@@ -522,7 +589,9 @@ function listenToCommands(
       contain(previous.roomId, { event }, () => {
         const before = rooms.get(previous.roomId);
         const freed =
-          before?.phase === ROOM_PHASES.WAITING_FOR_OPPONENT ? rooms.leave(previous.roomId, previous.seat) : undefined;
+          before?.phase === ROOM_PHASES.WAITING_FOR_OPPONENT
+            ? rooms.leave(previous.roomId, previous.seat, now())
+            : undefined;
         if (freed?.ok === true) {
           unbindSeat(previous.roomId, previous.seat);
           settleFreedSeat(previous.roomId, before, freed.state, event);
@@ -635,7 +704,7 @@ function listenToCommands(
     const { roomId, seat } = binding;
     const at = now();
     const before = rooms.get(roomId);
-    const result = tryTransition(CLIENT_EVENTS.LEAVE_ROOM, roomId, () => rooms.leave(roomId, seat));
+    const result = tryTransition(CLIENT_EVENTS.LEAVE_ROOM, roomId, () => rooms.leave(roomId, seat, at));
     if (!result.ok) {
       refuse(CLIENT_EVENTS.LEAVE_ROOM, reply, result);
       return;
@@ -689,7 +758,7 @@ function listenToCommands(
   const handlers: { readonly [E in CommandEvent]: CommandHandler<E> } = {
     CREATE_ROOM: (payload, reply) => {
       const at = now();
-      const result = tryTransition(CLIENT_EVENTS.CREATE_ROOM, undefined, () => rooms.createRoom(payload));
+      const result = tryTransition(CLIENT_EVENTS.CREATE_ROOM, undefined, () => rooms.createRoom(payload, at));
       if (!result.ok) {
         refuse(CLIENT_EVENTS.CREATE_ROOM, reply, result);
         return;

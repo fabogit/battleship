@@ -290,6 +290,7 @@ describe('projectSnapshot', () => {
         outgoingShots: state.battle.boards[otherSeat(seat)].shots,
         opponentShips: state.battle.boards[otherSeat(seat)].ships,
         rematch: { me: null, opponent: null },
+        isRematchOffered: true,
       });
     }
   });

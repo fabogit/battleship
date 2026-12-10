@@ -55,7 +55,7 @@ export function apply(state: RoomState, command: RoomCommand, now = NOW): RoomSt
 }
 
 export function waitingRoom(): WaitingRoom {
-  return createRoom(ROOM_ID, { nickname: 'Alice', playerSecret: P1_SECRET });
+  return createRoom(ROOM_ID, { nickname: 'Alice', playerSecret: P1_SECRET }, NOW);
 }
 
 /** The room right after Bob joined Alice's: both seated, negotiating `DEFAULT_RULES` at version `0`. */

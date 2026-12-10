@@ -18,7 +18,13 @@ import { GameStateService } from '../../core/game-state';
 import { MS_PER_SECOND } from '../../core/time-units';
 import { BoardGrid } from '../../shared/board-grid/board-grid';
 import { formatCoordinate } from '../../shared/board-grid/coordinates';
-import { formatCountdown, isLowTime } from '../../shared/countdown';
+import {
+  MATCH_ENDING_WARNING_MS,
+  MS_PER_MINUTE,
+  formatCountdown,
+  isLowTime,
+  remainingMinutes,
+} from '../../shared/countdown';
 import { Die } from '../../shared/die/die';
 import { BattleStore, SURRENDER_PROMPTS, type SurrenderPrompt } from './battle-store';
 import { RematchControls } from './rematch-controls';
@@ -84,11 +90,14 @@ interface TurnFocus extends BoardFocus {
  * The `IN_PROGRESS` and `GAME_OVER` view (docs/client.md#board--interaction, docs/client.md#layout). The player taps a
  * cell of "Enemy waters" to aim and "Fire" to shoot; whose turn it is heads the page, with the turn's time left beside
  * it, warning when it runs low (ADR-0108), and with the dice that pick who starts while they roll (ADR-0107). Turns run
- * out in a row are counted for both players (ADR-0109). On a narrow screen a toggle shows one board at a time and
+ * out in a row are counted for both players (ADR-0109). Once the match has ten minutes left, a line says it ends then
+ * and that the player with more hits wins (ADR-0141). On a narrow screen a toggle shows one board at a time and
  * brings forward the one the turn needs, after showing where the last shot landed; a wide screen shows both side by
  * side. At game over the page names the winner and the reason, "Enemy waters" reveals the opponent's whole fleet, and
- * the game-over controls offer a rematch or leaving the room (ADR-0126). While the match is on, "Surrender" at the foot of the page asks in a dialog before giving it up (ADR-0116); the same
- * dialog asks before the room page is left during the match (ADR-0117).
+ * the game-over controls offer a rematch or leaving the room (ADR-0126). A match ended by the time limit shows both
+ * players' hits, and a draw its own heading (ADR-0141). While the match is on, "Surrender" at the foot of the page asks
+ * in a dialog before giving it up (ADR-0116); the same dialog asks before the room page is left during the match
+ * (ADR-0117).
  */
 @Component({
   selector: 'app-battle',
@@ -124,7 +133,7 @@ export class Battle {
     const gameOver = this.gameOver();
     if (gameOver !== null) {
       if (gameOver.winner === null) {
-        return this.text.abandonedHeading;
+        return this.gameState.matchResult()?.isDraw === true ? this.text.drawHeading : this.text.abandonedHeading;
       }
       return this.gameState.hasWon() === true ? this.text.wonHeading : this.text.lostHeading;
     }
@@ -142,8 +151,9 @@ export class Battle {
   protected readonly subheading = computed(() => {
     const nickname = this.opponentNickname();
     const gameOver = this.gameOver();
-    if (gameOver !== null) {
-      return this.text.reasons[gameOver.reason](nickname, this.gameState.hasWon() === true);
+    const result = this.gameState.matchResult();
+    if (gameOver !== null && result !== null) {
+      return this.text.reasons[gameOver.reason](nickname, result);
     }
     const isMyTurn = this.gameState.isMyTurn();
     const dice = this.diceView();
@@ -229,6 +239,21 @@ export class Battle {
         ? [this.text.opponentAfk(this.opponentNickname(), MAX_CONSECUTIVE_AFK_TURNS - afkCount.opponent)]
         : []),
     ];
+  });
+
+  /**
+   * Once the match has `MATCH_ENDING_WARNING_MS` left or less (ADR-0141): that it ends then, and that the player with
+   * more hits wins. The time left runs on while the match is paused, so the warning shows then too. `null` otherwise,
+   * at game over too.
+   */
+  protected readonly matchEndingWarning = computed<string | null>(() => {
+    const remainingMs = this.gameState.matchRemainingMs();
+    if (remainingMs === null || this.battle() === null || remainingMs > MATCH_ENDING_WARNING_MS) {
+      return null;
+    }
+    return remainingMs < MS_PER_MINUTE
+      ? this.text.matchEndingLastMinute
+      : this.text.matchEnding(remainingMinutes(remainingMs));
   });
 
   /** Under "Fire": the picked targets, or what to do before firing; in salvo mode after the target counter (ADR-0121). */

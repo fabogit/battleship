@@ -20,12 +20,12 @@ export interface SessionCredentials {
 
 The `handshake` plugin checks it in a Socket.io middleware, before the socket connects ([ADR-0061](adr/0061-handshake-checks.md)):
 
-- `protocolVersion` is checked first, by strict equality with `PROTOCOL_VERSION`: any other value, a string included, is `PROTOCOL_MISMATCH`. When `auth` has no `protocolVersion`, or there is no `auth` at all, the server reads a `protocolVersion` query parameter instead, which must equal the decimal form (`?protocolVersion=8`): tools such as Postman cannot send `auth` ([ADR-0062](adr/0062-protocol-version-query.md)). Without either, the handshake is `PROTOCOL_MISMATCH`. The app always sends `auth`.
+- `protocolVersion` is checked first, by strict equality with `PROTOCOL_VERSION`: any other value, a string included, is `PROTOCOL_MISMATCH`. When `auth` has no `protocolVersion`, or there is no `auth` at all, the server reads a `protocolVersion` query parameter instead, which must equal the decimal form (`?protocolVersion=9`): tools such as Postman cannot send `auth` ([ADR-0062](adr/0062-protocol-version-query.md)). Without either, the handshake is `PROTOCOL_MISMATCH`. The app always sends `auth`.
 - `session`, when present, then goes through `parseSessionCredentials` and is looked up: its room must be open and one of its seats must hold the `playerSecret`. A malformed session is `SESSION_INVALID`, like an unknown or expired one. A session is never read from the query.
 - A refusal is a `connect_error` whose `message` is the error code; the connection never opens and Socket.io does not retry it. A check that throws refuses the connection with `SERVER_ERROR` and changes nothing ([ADR-0104](adr/0104-room-failure-containment.md)).
 - A valid session binds the socket to its seat; any other socket on that seat gets `SESSION_REPLACED` and a server disconnect, and the new socket gets `STATE` at once ([ADR-0063](adr/0063-session-rebinding.md), [Sessions & reconnection](server.md#sessions--reconnection)).
 
-`PROTOCOL_VERSION` is 8. Each version since the first ([ADR-0017](adr/0017-protocol-versioning.md); the list is also the constant's JSDoc in `packages/core/src/constants.ts`):
+`PROTOCOL_VERSION` is 9. Each version since the first ([ADR-0017](adr/0017-protocol-versioning.md); the list is also the constant's JSDoc in `packages/core/src/constants.ts`):
 
 - **2:** the game-over snapshot carries both final boards ([ADR-0064](adr/0064-game-over-snapshot-boards.md)).
 - **3:** `JOIN_ROOM` opens rules negotiation instead of placement ([ADR-0084](adr/0084-protocol-version-3.md)).
@@ -34,6 +34,7 @@ The `handshake` plugin checks it in a Socket.io middleware, before the socket co
 - **6:** a room whose players do not agree on the rules in time closes with the `ROOM_CLOSED` reason `NEGOTIATION_TTL` ([ADR-0103](adr/0103-negotiation-ttl-on-the-wire.md)).
 - **7:** `SURRENDER`, and `LEAVE_ROOM` during the match, end it with the reason `SURRENDER` instead of `NOT_ALLOWED` ([ADR-0118](adr/0118-protocol-version-7.md)).
 - **8:** `REMATCH_CHOICE`, and `LEAVE_ROOM` at game over, run the rematch instead of `NOT_ALLOWED`, and the game-over snapshot shows both choices ([ADR-0127](adr/0127-protocol-version-8.md)).
+- **9:** a match ends after `MAX_MATCH_MS` with the reason `TIME_LIMIT`, won on hits or drawn, and `battle.matchRemainingMs` counts it down; `gameOver.isRematchOffered` is `false` once the room is `MAX_ROOM_AGE_MS` old, when `REMATCH_CHOICE` to play again is `NOT_ALLOWED`; and a room past that age closes with the `ROOM_CLOSED` reason `ROOM_AGE` instead of waiting again ([ADR-0143](adr/0143-protocol-version-9.md)).
 
 ## Client → server
 
@@ -43,7 +44,7 @@ All commands use Socket.io acknowledgements: `ack({ ok: true, ...data } | { ok: 
 - A refused command gets only its ack. An accepted one gets its ack, then any effect (`SHOT_RESOLVED`) and then `STATE` reach both players ([ADR-0047](adr/0047-reply-order.md)).
 - The commands after `JOIN_ROOM` come from the socket that created or joined the room; from any other socket they are `NOT_ALLOWED` ([ADR-0045](adr/0045-socket-seat-binding.md)). A socket that reconnects with its stored `session` gets its seat back at the [handshake](#handshake); without one it has no seat.
 - `SURRENDER` ends an `IN_PROGRESS` match with the reason `SURRENDER`, the other seat winning. Either seat may send it, on any turn, paused or not; in any other phase it is `WRONG_PHASE`. `LEAVE_ROOM` frees the seat before the match and at game over, and during the match does what `SURRENDER` does. Both seats stay seated after a surrender, so the leaver gets the game-over `STATE` too ([ADR-0116](adr/0116-surrender-keeps-the-seat.md), [Server: Leaving](server.md#leaving)).
-- `REMATCH_CHOICE` picks what follows `GAME_OVER` ([ADR-0123](adr/0123-rematch-choices-and-leave.md), [Server: Game over & rematch](server.md#game-over--rematch)). `SAME_RULES` and `CHANGE_RULES` are kept, and may change, until both seats have chosen while both are connected; then both `SAME_RULES` start `PLACEMENT` with empty fleets, and any `CHANGE_RULES` opens `RULES_NEGOTIATION` at the same `rulesVersion`, nobody confirmed. The same choice again is acked and changes nothing. `LEAVE` does what `LEAVE_ROOM` does in `GAME_OVER`: the leaver's seat is freed at once, and the other player waits in `WAITING_FOR_OPPONENT` with the same link. Outside `GAME_OVER` every choice is `WRONG_PHASE`, so a choice that arrives after the rematch resolved frees no seat.
+- `REMATCH_CHOICE` picks what follows `GAME_OVER` ([ADR-0123](adr/0123-rematch-choices-and-leave.md), [Server: Game over & rematch](server.md#game-over--rematch)). `SAME_RULES` and `CHANGE_RULES` are kept, and may change, until both seats have chosen while both are connected; then both `SAME_RULES` start `PLACEMENT` with empty fleets, and any `CHANGE_RULES` opens `RULES_NEGOTIATION` at the same `rulesVersion`, nobody confirmed. The same choice again is acked and changes nothing. `LEAVE` does what `LEAVE_ROOM` does in `GAME_OVER`: the leaver's seat is freed at once, and the other player waits in `WAITING_FOR_OPPONENT` with the same link. Outside `GAME_OVER` every choice is `WRONG_PHASE`, so a choice that arrives after the rematch resolved frees no seat. When `gameOver.isRematchOffered` is `false`, `SAME_RULES` and `CHANGE_RULES` are `NOT_ALLOWED` and only `LEAVE` is accepted; in a room past `MAX_ROOM_AGE_MS`, a leave closes the room with `ROOM_CLOSED` `ROOM_AGE` for the other player instead of leaving them waiting ([ADR-0142](adr/0142-room-age.md)).
 - `JOIN_ROOM` takes the free seat: `P2`, or `P1` when the creator left before the match ([ADR-0073](adr/0073-room-lifecycle-with-forfeits.md)), so a client reads its seat from `STATE` (`me.seat`).
 - `JOIN_ROOM` moves the room to `RULES_NEGOTIATION`. `UPDATE_RULES` acks the `rulesVersion` of the rules in force after it: a new one when the rules changed, the same one when they did not. `CONFIRM_RULES` quotes the version it accepts, and any other than the current one is `STALE_RULES`. Both confirmations of the current version start `PLACEMENT` ([ADR-0082](adr/0082-rules-negotiation-commands.md), [Server: Rules negotiation](server.md#rules-negotiation)); without them, the room closes `NEGOTIATION_TTL_MS` after the join with `ROOM_CLOSED` ([ADR-0102](adr/0102-negotiation-ttl.md)).
 - `JOIN_ROOM` outside `WAITING_FOR_OPPONENT` finds both seats taken, so it is `ROOM_FULL`, never `WRONG_PHASE` ([Server: Room creation & joining](server.md#room-creation--joining)).
@@ -98,7 +99,7 @@ Code names these events through `SERVER_EVENTS` (`SERVER_EVENTS.STATE`), which `
 | `SERVER_SHUTDOWN`  | `{}`                                                     | Server restarting; the match is lost                                                                                                                                                                                                              |
 | `ROOM_CLOSED`      | `{ roomId: string, reason: RoomClosedReason }`           | The server closed the receiver's room and freed its seat; the socket stays connected, in no room                                                                                                                                                  |
 
-`ROOM_CLOSED` goes to every socket still bound to a room the server removes, right after the server drops that socket's binding. `reason` is one of `ROOM_CLOSED_REASONS`: `WAITING_TTL` (nobody joined within `WAITING_TTL_MS`), `NEGOTIATION_TTL` (the players did not both confirm the rules within `NEGOTIATION_TTL_MS` of the join; version 6, [ADR-0103](adr/0103-negotiation-ttl-on-the-wire.md)), `GAME_OVER_TTL` (`GAME_OVER_TTL_MS` after the match) or `SERVER_ERROR` (the server failed while running the room, after a change was stored, so the match is lost; version 5, [ADR-0105](adr/0105-server-error-on-the-wire.md)). A room closed because nobody is left in it has nobody to tell. Added in protocol version 4 ([ADR-0097](adr/0097-room-closed-notice.md), [Server: Room lifecycle](server.md#room-lifecycle)).
+`ROOM_CLOSED` goes to every socket still bound to a room the server removes, right after the server drops that socket's binding. `reason` is one of `ROOM_CLOSED_REASONS`: `WAITING_TTL` (nobody joined within `WAITING_TTL_MS`), `NEGOTIATION_TTL` (the players did not both confirm the rules within `NEGOTIATION_TTL_MS` of the join; version 6, [ADR-0103](adr/0103-negotiation-ttl-on-the-wire.md)), `GAME_OVER_TTL` (`GAME_OVER_TTL_MS` after the match), `ROOM_AGE` (the room reached `MAX_ROOM_AGE_MS` while it waited, or a seat was freed after it; version 9, [ADR-0142](adr/0142-room-age.md)) or `SERVER_ERROR` (the server failed while running the room, after a change was stored, so the match is lost; version 5, [ADR-0105](adr/0105-server-error-on-the-wire.md)). A room closed because nobody is left in it has nobody to tell. Added in protocol version 4 ([ADR-0097](adr/0097-room-closed-notice.md), [Server: Room lifecycle](server.md#room-lifecycle)).
 
 ## Snapshot
 
@@ -130,18 +131,20 @@ export interface BattleSnapshot {
   readonly shotsAllowed: number; // the allowance of currentTurn, the same in both seats' snapshots (ADR-0112)
   readonly myDraftTargets: readonly Coordinate[];
   readonly turnRemainingMs: number | null; // null before the first turn's timer starts, during the dice animation; frozen while paused
+  readonly matchRemainingMs: number; // until the match ends TIME_LIMIT, MAX_MATCH_MS from its start; never frozen, never below 0 (ADR-0141)
   readonly isPaused: boolean;
   readonly afkCount: PerPlayer<number>;
 }
 
 export interface GameOverSnapshot {
-  readonly winner: Seat | null; // null only for ABANDONED
+  readonly winner: Seat | null; // null for ABANDONED, and for TIME_LIMIT with equal hits (a draw, ADR-0141)
   readonly reason: GameOverReason;
   readonly myShips: readonly PlacedShip[]; // both final boards, as in BattleSnapshot (ADR-0064)
   readonly incomingShots: readonly ShotResult[]; // the winning shot included
   readonly outgoingShots: readonly ShotResult[];
   readonly opponentShips: readonly PlacedShip[]; // revealed
   readonly rematch: PerPlayer<RecordedRematchChoice | null>; // SAME_RULES or CHANGE_RULES; null until chosen, never LEAVE (ADR-0123)
+  readonly isRematchOffered: boolean; // false when the match ended MAX_ROOM_AGE_MS or more after the room's creation (ADR-0142)
 }
 
 export interface PlayerStateSnapshot {

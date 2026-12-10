@@ -2,6 +2,18 @@ import { ROOM_CLOSED_REASONS, type RoomClosedReason } from '@battleship/core';
 
 import { SEAT_LOSSES, type SeatLoss } from './seat-loss';
 
+/** The durations a closed-room explanation words, each from its timing constant. */
+export interface ClosedRoomTimes {
+  /** `WAITING_TTL_MS` in minutes. */
+  readonly waitingMinutes: number;
+  /** `GAME_OVER_TTL_MS` in minutes. */
+  readonly gameOverMinutes: number;
+  /** `NEGOTIATION_TTL_MS` in minutes. */
+  readonly negotiationMinutes: number;
+  /** `MAX_ROOM_AGE_MS` in hours. */
+  readonly maxRoomAgeHours: number;
+}
+
 /** What the room page says about a seat the server refused (`SESSION_INVALID`), for one `SeatLoss`. */
 export interface SeatLossText {
   /** The heading. */
@@ -49,14 +61,10 @@ export interface RoomText {
   readonly closedHeading: string;
   /**
    * Why the server closed the room, by `ROOM_CLOSED_REASONS` value, and what the player can do.
-   * @param waitingMinutes `WAITING_TTL_MS` in minutes.
-   * @param gameOverMinutes `GAME_OVER_TTL_MS` in minutes.
-   * @param negotiationMinutes `NEGOTIATION_TTL_MS` in minutes.
+   * @param times The durations the explanations name.
    * @returns The explanation.
    */
-  readonly closedReasons: Readonly<
-    Record<RoomClosedReason, (waitingMinutes: number, gameOverMinutes: number, negotiationMinutes: number) => string>
-  >;
+  readonly closedReasons: Readonly<Record<RoomClosedReason, (times: ClosedRoomTimes) => string>>;
   /** For a seat the server refused, by what the page could tell of the cause (ADR-0076). */
   readonly seatLosses: Readonly<Record<SeatLoss, SeatLossText>>;
   /** The button giving up the seat before the match. */
@@ -87,12 +95,14 @@ export const ROOM_TEXT: RoomText = {
   createOwn: 'Create a new room',
   closedHeading: 'This room has closed',
   closedReasons: {
-    [ROOM_CLOSED_REASONS.WAITING_TTL]: (waitingMinutes) =>
+    [ROOM_CLOSED_REASONS.WAITING_TTL]: ({ waitingMinutes }) =>
       `Nobody joined within ${String(waitingMinutes)} minutes, so the room closed to free its place on the server. Create a new room and send the new link to your opponent.`,
-    [ROOM_CLOSED_REASONS.NEGOTIATION_TTL]: (_waitingMinutes, _gameOverMinutes, negotiationMinutes) =>
+    [ROOM_CLOSED_REASONS.NEGOTIATION_TTL]: ({ negotiationMinutes }) =>
       `The rules were not confirmed by both players within ${String(negotiationMinutes)} minutes, so the room closed to free its place on the server. Create a new room and send the new link to your opponent.`,
-    [ROOM_CLOSED_REASONS.GAME_OVER_TTL]: (_waitingMinutes, gameOverMinutes) =>
+    [ROOM_CLOSED_REASONS.GAME_OVER_TTL]: ({ gameOverMinutes }) =>
       `The match was over, and a room closes ${String(gameOverMinutes)} minutes after its match ends.`,
+    [ROOM_CLOSED_REASONS.ROOM_AGE]: ({ maxRoomAgeHours }) =>
+      `This room had been open for ${String(maxRoomAgeHours)} hours, the longest a room stays open. Create a new room to play again.`,
     [ROOM_CLOSED_REASONS.SERVER_ERROR]: () =>
       'The server ran into an error in this room and could not go on with it, so the match was lost. Other rooms were not affected. Create a new room and send the new link to your opponent.',
   },

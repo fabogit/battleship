@@ -114,6 +114,7 @@ describe('createRoom', () => {
       rulesVersion: 0,
       players: { P1: { nickname: 'Alice', playerSecret: P1_SECRET }, P2: null },
       disconnectedAt: { P1: null, P2: null },
+      createdAt: NOW,
     });
   });
 });
@@ -149,6 +150,7 @@ describe('JOIN_ROOM', () => {
         P2: { nickname: 'Bob', playerSecret: P2_SECRET },
       },
       disconnectedAt: { P1: null, P2: null },
+      createdAt: NOW,
       hasConfirmedRules: { P1: false, P2: false },
     });
   });
@@ -249,6 +251,7 @@ describe('rules negotiation', () => {
       rulesVersion: 1,
       players: (edited as NegotiationRoom).players,
       disconnectedAt: { P1: null, P2: null },
+      createdAt: NOW,
       fleets: { P1: { ships: [], hasConfirmed: false }, P2: { ships: [], hasConfirmed: false } },
       deadline: NOW + 5_000 + PLACEMENT_TIME_LIMIT_MS,
       countdownEndsAt: null,
@@ -1196,12 +1199,14 @@ describe('SURRENDER (ADR-0116)', () => {
       rulesVersion: state.rulesVersion,
       players: state.players,
       disconnectedAt: state.disconnectedAt,
+      createdAt: NOW,
       battle: state.battle,
       winner: seat === SEATS.P1 ? SEATS.P2 : SEATS.P1,
       reason: GAME_OVER_REASONS.SURRENDER,
       rematch: { P1: null, P2: null },
+      isRematchOffered: true,
     });
-    expect(ended.state).toEqual(surrender(state, seat));
+    expect(ended.state).toEqual(surrender(state, seat, NOW));
   });
 
   it('ends a paused match won by the absent opponent, whose seat stays away', () => {

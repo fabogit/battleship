@@ -4,11 +4,14 @@ import {
   autoShotTargets,
   CLIENT_EVENTS,
   completeFleet,
+  countHits,
   DEFAULT_RULES,
   DICE_ANIMATION_MS,
   ERROR_CODES,
   GAME_OVER_REASONS,
   MAX_CONSECUTIVE_AFK_TURNS,
+  MAX_MATCH_MS,
+  MAX_ROOM_AGE_MS,
   otherSeat,
   PLACEMENT_TIME_LIMIT_MS,
   REMATCH_CHOICES,
@@ -80,6 +83,12 @@ interface RoomBase {
    * but `GAME_OVER`. Room logic never sees sockets: the socket layer reports each change (`presence.ts`).
    */
   readonly disconnectedAt: Readonly<Record<Seat, number | null>>;
+  /**
+   * When `CREATE_ROOM` opened the room, in epoch ms; never reset. `MAX_ROOM_AGE_MS` after it, the room starts no new
+   * match: a match that ends later offers no rematch, and the room closes rather than wait for a new opponent
+   * (ADR-0142).
+   */
+  readonly createdAt: number;
 }
 
 /**
@@ -169,6 +178,11 @@ export interface BattleRoom extends RoomBase {
    * `pauseTurnTimer` and `resumeTurnTimer`, which freeze and restart the turn timer with it.
    */
   readonly isPaused: boolean;
+  /**
+   * When the match ends with `TIME_LIMIT`, in epoch ms: `MAX_MATCH_MS` after its entry into `IN_PROGRESS`, pauses
+   * included (ADR-0141). The `MATCH` room timer enforces it.
+   */
+  readonly matchEndsAt: number;
 }
 
 /** A room whose match has ended. */
@@ -179,7 +193,7 @@ export interface GameOverRoom extends RoomBase {
   readonly players: Readonly<Record<Seat, RoomPlayer>>;
   /** The final boards; both fleets are revealed from here on. */
   readonly battle: Battle;
-  /** The seat that won; `null` only when the reason is `ABANDONED`. */
+  /** The seat that won; `null` when the reason is `ABANDONED`, and for `TIME_LIMIT` with equal hits. */
   readonly winner: Seat | null;
   /** How the match ended. */
   readonly reason: GameOverRoomReason;
@@ -189,6 +203,12 @@ export interface GameOverRoom extends RoomBase {
    * `LEAVE` is never kept: it frees the seat at once.
    */
   readonly rematch: Readonly<Record<Seat, RecordedRematchChoice | null>>;
+  /**
+   * Whether the room offers a rematch: `false` when the match ended `MAX_ROOM_AGE_MS` or more after the room was
+   * created, where only `LEAVE` is accepted (ADR-0142). Decided when the match ends, so it never changes in
+   * `GAME_OVER`.
+   */
+  readonly isRematchOffered: boolean;
 }
 
 /**
@@ -201,7 +221,8 @@ export type GameOverRoomReason =
   | typeof GAME_OVER_REASONS.DISCONNECT_FORFEIT
   | typeof GAME_OVER_REASONS.AFK_FORFEIT
   | typeof GAME_OVER_REASONS.ABANDONED
-  | typeof GAME_OVER_REASONS.SURRENDER;
+  | typeof GAME_OVER_REASONS.SURRENDER
+  | typeof GAME_OVER_REASONS.TIME_LIMIT;
 
 /** Everything the server keeps about one room, one variant per phase it can be in (ADR-0037). */
 export type RoomState = WaitingRoom | NegotiationRoom | PlacementRoom | BattleRoom | GameOverRoom;
@@ -322,9 +343,10 @@ const NO_REMATCH_CHOICES: Readonly<Record<Seat, RecordedRematchChoice | null>> =
  * Opens a room in `WAITING_FOR_OPPONENT` with `DEFAULT_RULES` and seats the creator as `P1` (`CREATE_ROOM`).
  * @param roomId A fresh id, unique among the open rooms; the caller generates it.
  * @param creator The creator's nickname, as the guard returned it, and their new secret.
+ * @param now Current time in epoch ms: the room's `createdAt`, which its age counts from (ADR-0142).
  * @returns The new room.
  */
-export function createRoom(roomId: string, creator: RoomPlayer): WaitingRoom {
+export function createRoom(roomId: string, creator: RoomPlayer, now: number): WaitingRoom {
   return {
     phase: ROOM_PHASES.WAITING_FOR_OPPONENT,
     roomId,
@@ -332,6 +354,7 @@ export function createRoom(roomId: string, creator: RoomPlayer): WaitingRoom {
     rulesVersion: 0,
     players: { P1: creator, P2: null },
     disconnectedAt: ALL_CONNECTED,
+    createdAt: now,
   };
 }
 
@@ -367,7 +390,7 @@ export function applyCommand(state: RoomState, command: RoomCommand, now: number
       return state.phase === ROOM_PHASES.IN_PROGRESS ? setPaused(state, command, now) : reject(ERROR_CODES.WRONG_PHASE);
     case CLIENT_EVENTS.SURRENDER:
       return state.phase === ROOM_PHASES.IN_PROGRESS
-        ? accept(surrender(state, command.seat))
+        ? accept(surrender(state, command.seat, now))
         : reject(ERROR_CODES.WRONG_PHASE);
   }
 }
@@ -508,8 +531,8 @@ export function timeOutTurn(state: BattleRoom, now: number, rng: Rng): TimedOutT
     const isAbandoned = afkCount[opponent] >= MAX_CONSECUTIVE_AFK_TURNS - 1;
     return {
       state: isAbandoned
-        ? endMatch(state, state.battle, null, GAME_OVER_REASONS.ABANDONED)
-        : endMatch(state, state.battle, opponent, GAME_OVER_REASONS.AFK_FORFEIT),
+        ? endMatch(state, state.battle, null, GAME_OVER_REASONS.ABANDONED, now)
+        : endMatch(state, state.battle, opponent, GAME_OVER_REASONS.AFK_FORFEIT, now),
       seat,
       afkCount: afkCount[seat],
       action: null,
@@ -542,11 +565,34 @@ export function timeOutTurn(state: BattleRoom, now: number, rng: Rng): TimedOutT
 }
 
 /**
+ * Ends a match that reached `matchEndsAt` (ADR-0141): the seat with more hits on the other's fleet (`countHits`) wins
+ * with `TIME_LIMIT`, and equal hits end it with no winner. Runs paused or not, on the turn of either; a shot fired
+ * before the deadline has already counted. The `MATCH` room timer calls it.
+ * @param state The room in `IN_PROGRESS`.
+ * @param now Current time in epoch ms.
+ * @returns The room in `GAME_OVER`, or `null` while `matchEndsAt` is still ahead.
+ */
+export function timeOutMatch(state: BattleRoom, now: number): GameOverRoom | null {
+  if (now < state.matchEndsAt) {
+    return null;
+  }
+  // A seat's hits are the cells of the other seat's fleet that its shots found.
+  const hitsBy: Readonly<Record<Seat, number>> = {
+    P1: countHits(state.battle.boards.P2),
+    P2: countHits(state.battle.boards.P1),
+  };
+  const winner = hitsBy.P1 === hitsBy.P2 ? null : hitsBy.P1 > hitsBy.P2 ? SEATS.P1 : SEATS.P2;
+  return endMatch(state, state.battle, winner, GAME_OVER_REASONS.TIME_LIMIT, now);
+}
+
+/**
  * Builds the room at the end of a match: both fleets are revealed from here on (docs/server.md#game-over--rematch).
  * @param state The room in `IN_PROGRESS`.
  * @param battle The final boards.
- * @param winner The seat that won, or `null` for `ABANDONED`.
+ * @param winner The seat that won, or `null` for `ABANDONED` and for `TIME_LIMIT` with equal hits.
  * @param reason How the match ended.
+ * @param now Current time in epoch ms: a match that ends `MAX_ROOM_AGE_MS` or more after the room was created offers
+ * no rematch (ADR-0142).
  * @returns The room in `GAME_OVER` with no rematch choice yet; seat presence carries over, but no forfeit clock runs in
  * it.
  */
@@ -555,6 +601,7 @@ export function endMatch(
   battle: Battle,
   winner: Seat | null,
   reason: GameOverRoomReason,
+  now: number,
 ): GameOverRoom {
   return {
     phase: ROOM_PHASES.GAME_OVER,
@@ -563,10 +610,12 @@ export function endMatch(
     rulesVersion: state.rulesVersion,
     players: state.players,
     disconnectedAt: state.disconnectedAt,
+    createdAt: state.createdAt,
     battle,
     winner,
     reason,
     rematch: NO_REMATCH_CHOICES,
+    isRematchOffered: now < state.createdAt + MAX_ROOM_AGE_MS,
   };
 }
 
@@ -577,10 +626,11 @@ export function endMatch(
  * transition behind `SURRENDER` and `LEAVE_ROOM` during the match.
  * @param state The room in `IN_PROGRESS`.
  * @param seat The seat that gives up.
+ * @param now Current time in epoch ms, for whether the room still offers a rematch.
  * @returns The room in `GAME_OVER`, with the boards as they were.
  */
-export function surrender(state: BattleRoom, seat: Seat): GameOverRoom {
-  return endMatch(state, state.battle, otherSeat(seat), GAME_OVER_REASONS.SURRENDER);
+export function surrender(state: BattleRoom, seat: Seat, now: number): GameOverRoom {
+  return endMatch(state, state.battle, otherSeat(seat), GAME_OVER_REASONS.SURRENDER, now);
 }
 
 /** Where a rematch can lead: still `GAME_OVER` while it is unresolved, or the phase it resolved into. */
@@ -643,6 +693,7 @@ function openNegotiation(state: GameOverRoom): NegotiationRoom {
     rulesVersion: state.rulesVersion,
     players: state.players,
     disconnectedAt: state.disconnectedAt,
+    createdAt: state.createdAt,
     hasConfirmedRules: NO_CONFIRMATIONS,
   };
 }
@@ -668,6 +719,7 @@ function joinRoom(state: RoomState, command: JoinRoomCommand): TransitionResult 
     rulesVersion: state.rulesVersion,
     players: seated.P1 === null ? { P1: joiner, P2: seated.P2 } : { P1: seated.P1, P2: joiner },
     disconnectedAt: state.disconnectedAt,
+    createdAt: state.createdAt,
     hasConfirmedRules: NO_CONFIRMATIONS,
   });
 }
@@ -737,6 +789,7 @@ function startPlacement(state: NegotiationRoom | GameOverRoom, now: number): Pla
     rulesVersion: state.rulesVersion,
     players: state.players,
     disconnectedAt: state.disconnectedAt,
+    createdAt: state.createdAt,
     fleets: { P1: EMPTY_FLEET, P2: EMPTY_FLEET },
     deadline: now + PLACEMENT_TIME_LIMIT_MS,
     countdownEndsAt: null,
@@ -847,7 +900,7 @@ function applyBattleCommand(
 function afterShot(state: BattleRoom, shooter: Seat, resolution: ResolvedTurn, now: number): BattleRoom | GameOverRoom {
   return resolution.winner === null
     ? nextTurn(state, resolution.battle, now)
-    : endMatch(state, resolution.battle, shooter, GAME_OVER_REASONS.FLEET_DESTROYED);
+    : endMatch(state, resolution.battle, shooter, GAME_OVER_REASONS.FLEET_DESTROYED, now);
 }
 
 /**
@@ -927,6 +980,7 @@ function startBattle(state: PlacementRoom, now: number, rng: Rng): { state: Batt
     rulesVersion: state.rulesVersion,
     players: state.players,
     disconnectedAt: state.disconnectedAt,
+    createdAt: state.createdAt,
     battle: {
       boards: {
         P1: { ships: state.fleets.P1.ships, shots: [] },
@@ -939,6 +993,7 @@ function startBattle(state: PlacementRoom, now: number, rng: Rng): { state: Batt
     turnTimeLeftMs: turnTimeLimitMs(state.rules),
     afkCount: NO_AFK_TURNS,
     isPaused: state.disconnectedAt.P1 !== null || state.disconnectedAt.P2 !== null,
+    matchEndsAt: now + MAX_MATCH_MS,
   };
   return { state: battleRoom, dice };
 }

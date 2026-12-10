@@ -19,8 +19,10 @@ describe('RoomTimers', () => {
     expect(Object.values(ROOM_TIMER_KINDS)).toEqual([
       'DISCONNECT_FORFEIT',
       'GAME_OVER',
+      'MATCH',
       'PLACEMENT',
       'RULES_NEGOTIATION',
+      'ROOM_AGE',
       'TURN',
       'WAITING_FOR_OPPONENT',
     ]);

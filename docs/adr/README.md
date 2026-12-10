@@ -135,6 +135,9 @@ One file per decision, numbered in order. `Dnn` in older notes, issues and commi
 | [ADR-0133](0133-game-effects.md)                        | Shot effects in CSS, started by the event    | Accepted, 2026-12-01   |
 | [ADR-0134](0134-threejs-not-adopted.md)                 | three.js is not adopted                      | Accepted, 2026-12-01   |
 | [ADR-0140](0140-session-lost-before-connection.md)      | A session lost before the socket connects    | Accepted, 2026-12-09   |
+| [ADR-0141](0141-match-time-limit.md)                    | A match ends after 90 minutes, won on hits   | Accepted, 2026-12-10   |
+| [ADR-0142](0142-room-age.md)                            | A room offers no rematch after 3 hours       | Accepted, 2026-12-10   |
+| [ADR-0143](0143-protocol-version-9.md)                  | Protocol version 9 for the room bounds       | Accepted, 2026-12-10   |
 | [ADR-0144](0144-ack-hook-before-state.md)               | State recorded from the ack's own delivery   | Accepted, 2026-12-09   |
 | [ADR-0145](0145-refused-origin-readable-on-health.md)   | The /health 403 is readable to its origin    | Accepted, 2026-12-10   |
 | [ADR-0146](0146-origin-refused-wake-state.md)           | A wake state for a refused origin            | Accepted, 2026-12-10   |

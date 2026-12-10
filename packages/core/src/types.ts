@@ -165,6 +165,11 @@ export const GAME_OVER_REASONS = {
   DISCONNECT_FORFEIT: 'DISCONNECT_FORFEIT',
   /** Both players AFK: no winner. */
   ABANDONED: 'ABANDONED',
+  /**
+   * The match reached `MAX_MATCH_MS` (ADR-0141): the seat with more hits on the other's fleet won, or nobody when the
+   * hits were equal.
+   */
+  TIME_LIMIT: 'TIME_LIMIT',
 } as const;
 
 /** One of the `GAME_OVER_REASONS`. */
@@ -183,6 +188,11 @@ export const ROOM_CLOSED_REASONS = {
   GAME_OVER_TTL: 'GAME_OVER_TTL',
   /** The server failed while running the room, after a change was stored, so the room could not go on (ADR-0105). */
   SERVER_ERROR: 'SERVER_ERROR',
+  /**
+   * The room was older than `MAX_ROOM_AGE_MS` and would have waited for a new opponent, after a seat was freed
+   * (ADR-0142).
+   */
+  ROOM_AGE: 'ROOM_AGE',
 } as const;
 
 /** One of the `ROOM_CLOSED_REASONS`. */

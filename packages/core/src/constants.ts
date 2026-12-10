@@ -8,8 +8,12 @@
  * players do not agree on the rules in time closes with the `ROOM_CLOSED` reason `NEGOTIATION_TTL` (ADR-0103). 7:
  * `SURRENDER`, and `LEAVE_ROOM` during the match, end it with the reason `SURRENDER` instead of `NOT_ALLOWED`
  * (ADR-0118). 8: `REMATCH_CHOICE`, and `LEAVE_ROOM` at game over, run the rematch instead of `NOT_ALLOWED` (ADR-0127).
+ * 9: a match ends after `MAX_MATCH_MS` with the reason `TIME_LIMIT` and the snapshot counts it down
+ * (`battle.matchRemainingMs`); a room older than `MAX_ROOM_AGE_MS` offers no rematch (`gameOver.isRematchOffered`,
+ * `REMATCH_CHOICE` to play again is `NOT_ALLOWED`) and closes with the `ROOM_CLOSED` reason `ROOM_AGE` instead of
+ * waiting for a new opponent (ADR-0143).
  */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /** Side length of the square board, in cells. */
 export const BOARD_SIZE = 10;
@@ -38,6 +42,20 @@ export const DISCONNECT_FORFEIT_MS = 180_000;
  * not restart it (ADR-0123).
  */
 export const GAME_OVER_TTL_MS = 120_000;
+
+/**
+ * Longest a match lasts, from its entry into `IN_PROGRESS`, pauses included (ADR-0141). When it runs out, the match
+ * ends with the reason `TIME_LIMIT`: the seat with more hits wins, and equal hits end it with no winner. With the
+ * 199-turn ceiling of a match, it bounds a match that a client playing both seats drags out.
+ */
+export const MAX_MATCH_MS = 5_400_000;
+
+/**
+ * Age, from its creation, after which a room starts no new match (ADR-0142): a match that ends later offers no rematch,
+ * and a room that would wait for a new opponent closes instead. Never reset, so leaving and joining again cannot
+ * extend it.
+ */
+export const MAX_ROOM_AGE_MS = 10_800_000;
 
 /**
  * Lifetime of a room in `WAITING_FOR_OPPONENT` that nobody joins, counted from each entry into that phase (ADR-0096):

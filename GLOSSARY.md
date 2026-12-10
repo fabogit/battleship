@@ -27,7 +27,7 @@ A room removed because nobody is left in it: its last seat was freed by `LEAVE_R
 _Avoid_: expired room (for this case)
 
 **Expired room**:
-A room removed because a TTL ran out: the waiting TTL, `WAITING_TTL_MS` after it started waiting with nobody joining, the negotiation TTL, `NEGOTIATION_TTL_MS` after a join with the rules not confirmed by both, or the game-over TTL, `GAME_OVER_TTL_MS` after the match ("Room expired" in the logs). A player still in it gets `ROOM_CLOSED` with the reason. The UI calls both a closed room ("This room has closed").
+A room removed because a TTL ran out: the waiting TTL, `WAITING_TTL_MS` after it started waiting with nobody joining, the negotiation TTL, `NEGOTIATION_TTL_MS` after a join with the rules not confirmed by both, or the game-over TTL, `GAME_OVER_TTL_MS` after the match; or because it reached its room age while waiting, or a seat was freed after it ("Room expired" in the logs, reason `ROOM_AGE`). A player still in it gets `ROOM_CLOSED` with the reason. The UI calls both a closed room ("This room has closed").
 _Avoid_: closed room (in server code and logs)
 
 **Failed room**:
@@ -35,7 +35,7 @@ A room removed because the server failed while handling it: a transition, a room
 _Avoid_: crashed room, expired room (for this case)
 
 **Room timer**:
-One of a room's server-side timers (`RoomTimers`), at most one per kind: the placement end, the turn timer, a seat's forfeit, and the waiting, negotiation and game-over TTLs. The server sets them again from the room's stored state after every change.
+One of a room's server-side timers (`RoomTimers`), at most one per kind: the placement end, the turn timer, the match time limit, a seat's forfeit, the room age, and the waiting, negotiation and game-over TTLs. The server sets them again from the room's stored state after every change.
 _Avoid_: scheduler, timeout (for the timer itself)
 
 **Nickname**:
@@ -205,6 +205,14 @@ _Avoid_: resign, concede, quit
 
 **Abandoned**:
 The end of a match in which both players are AFK; it has no winner.
+
+**Time limit**:
+The end of a match `MAX_MATCH_MS` (90 minutes) after it started, pauses included (`TIME_LIMIT`, [ADR-0141](docs/adr/0141-match-time-limit.md)). The player with more hits, the cells of the opponent's fleet they have fired at, wins; equal hits are a draw, with no winner.
+_Avoid_: timeout (that is a turn's), abandoned (for a draw)
+
+**Room age**:
+The time since a room was created, never reset ([ADR-0142](docs/adr/0142-room-age.md)). A match that ends once it reaches `MAX_ROOM_AGE_MS` (3 hours) offers no rematch, and from then on the room never waits for a new opponent: a freed seat closes it with `ROOM_AGE`.
+_Avoid_: room TTL
 
 **Rematch choice**:
 What each player picks at game over: `SAME_RULES` ("Play again"), `CHANGE_RULES` ("Change rules") or `LEAVE`. The first two are kept, and may change, until both players have chosen while both are connected; `CHANGE_RULES` wins over `SAME_RULES`. `LEAVE` frees the seat at once.

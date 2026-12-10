@@ -356,7 +356,7 @@ describe('command acks', () => {
   it('carry SERVER_FULL once MAX_ROOMS rooms are open', async () => {
     await start();
     for (let index = 0; index < MAX_ROOMS; index++) {
-      rooms.createRoom({ nickname: `Player ${String(index)}` });
+      rooms.createRoom({ nickname: `Player ${String(index)}` }, clock.now());
     }
     const alice = await player();
     expect(await send(alice, CLIENT_EVENTS.CREATE_ROOM, { nickname: 'Late' })).toEqual({
@@ -626,7 +626,7 @@ describe('handshake', () => {
     {
       change: 'the seat was freed',
       apply: (roomId: string) => {
-        rooms.leave(roomId, SEATS.P2);
+        rooms.leave(roomId, SEATS.P2, clock.now());
       },
     },
   ])(
