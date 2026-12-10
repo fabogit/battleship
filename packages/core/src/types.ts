@@ -153,7 +153,10 @@ export const ROOM_PHASES = {
 /** One of the `ROOM_PHASES`. */
 export type RoomPhase = (typeof ROOM_PHASES)[keyof typeof ROOM_PHASES];
 
-/** Why a match can end; every reason but `ABANDONED` has a winner (docs/server.md#game-over--rematch). */
+/**
+ * Why a match can end; every reason but `ABANDONED` has a winner, and `TIME_LIMIT` has none for equal hits (a draw,
+ * ADR-0141) (docs/server.md#game-over--rematch).
+ */
 export const GAME_OVER_REASONS = {
   /** The winner sank the opponent's last ship. */
   FLEET_DESTROYED: 'FLEET_DESTROYED',

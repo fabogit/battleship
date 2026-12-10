@@ -1,4 +1,5 @@
 import {
+  CLIENT_EVENTS,
   DICE_ANIMATION_MS,
   DISCONNECT_FORFEIT_MS,
   ERROR_CODES,
@@ -14,12 +15,19 @@ import {
 } from '@battleship/core';
 import { describe, expect, it } from 'vitest';
 
-import { disconnectSeat, leaveRoom, reconnectSeat } from '../../src/room/presence.js';
+import { disconnectSeat, forfeitSeat, leaveRoom, reconnectSeat } from '../../src/room/presence.js';
 import { chooseRematch } from '../../src/room/rematch.js';
 import { RoomManager } from '../../src/room/room-manager.js';
-import { endMatch, timeOutMatch, type BattleRoom, type GameOverRoom } from '../../src/room/room.js';
+import {
+  applyCommand,
+  endMatch,
+  timeOutMatch,
+  type BattleRoom,
+  type GameOverRoom,
+  type SeatCommand,
+} from '../../src/room/room.js';
 import { projectSnapshot } from '../../src/room/snapshot.js';
-import { battleRoom, cellsOf, deepFreeze, negotiationRoom, NOW, waitingRoom } from './fixtures.js';
+import { battleRoom, cellsOf, deepFreeze, negotiationRoom, NOW, P2_SECRET, waitingRoom } from './fixtures.js';
 
 // The match time limit (ADR-0141) and the room age bound (ADR-0142), as pure transitions.
 
@@ -121,6 +129,46 @@ describe('timeOutMatch (ADR-0141)', () => {
   });
 });
 
+describe('commands at the end of the match (ADR-0141)', () => {
+  /**
+   * Every battle command from the seat on its turn, as it would be sent at the last moment.
+   * @param state The room in battle.
+   * @returns The commands, by event name.
+   */
+  function battleCommands(state: BattleRoom): readonly SeatCommand[] {
+    const seat = state.battle.currentTurn;
+    const targets = [{ x: 9, y: 9 }];
+    return [
+      { type: CLIENT_EVENTS.FIRE, seat, payload: { targets } },
+      { type: CLIENT_EVENTS.UPDATE_TARGETS, seat, payload: { targets } },
+      { type: CLIENT_EVENTS.SET_PAUSED, seat, payload: { isPaused: true } },
+      { type: CLIENT_EVENTS.SURRENDER, seat, payload: {} },
+    ];
+  }
+
+  it('accepts every battle command one millisecond before matchEndsAt', () => {
+    // The other seat away, so SET_PAUSED is allowed too (ADR-0074).
+    const fresh = battleRoom();
+    const other = fresh.battle.currentTurn === SEATS.P1 ? SEATS.P2 : SEATS.P1;
+    const state = disconnectSeat(fresh, other, NOW) as BattleRoom;
+    for (const command of battleCommands(state)) {
+      expect(applyCommand(state, command, state.matchEndsAt - 1).ok, command.type).toBe(true);
+    }
+  });
+
+  it('refuses every battle command WRONG_PHASE from matchEndsAt on, before the MATCH timer has run', () => {
+    const state = deepFreeze(battleWithHits({ P1: 2, P2: 2 }));
+    for (const command of battleCommands(state)) {
+      expect(applyCommand(state, command, state.matchEndsAt), command.type).toEqual({
+        ok: false,
+        error: ERROR_CODES.WRONG_PHASE,
+      });
+    }
+    // A late shot cannot turn the draw into a win: the timer still finds equal hits.
+    expect(timeOutMatch(state, state.matchEndsAt + 5)?.winner).toBeNull();
+  });
+});
+
 describe('matchRemainingMs in the snapshot (ADR-0141)', () => {
   it('counts down to zero, through a pause, while the turn time stays frozen', () => {
     const state = battleRoom();
@@ -168,6 +216,45 @@ describe('the room age (ADR-0142)', () => {
       });
     },
   );
+
+  it.each([
+    { label: 'past the age', ageLeftMs: 0, isRematchOffered: false },
+    { label: 'one millisecond before it', ageLeftMs: 1, isRematchOffered: true },
+  ])(
+    'decides the offer when a SURRENDER or a disconnect forfeit ends the match $label',
+    ({ ageLeftMs, isRematchOffered }) => {
+      const fresh = battleRoom();
+      const startedAt = fresh.matchEndsAt - MAX_MATCH_MS;
+      const endsAt = startedAt + DISCONNECT_FORFEIT_MS;
+      // A room created so that the match ends `ageLeftMs` before its age.
+      const state: BattleRoom = { ...fresh, createdAt: endsAt + ageLeftMs - MAX_ROOM_AGE_MS };
+      expect(applyCommand(state, { type: CLIENT_EVENTS.SURRENDER, seat: SEATS.P2, payload: {} }, endsAt)).toMatchObject(
+        {
+          ok: true,
+          state: { phase: ROOM_PHASES.GAME_OVER, reason: GAME_OVER_REASONS.SURRENDER, isRematchOffered },
+        },
+      );
+      expect(forfeitSeat(disconnectSeat(state, SEATS.P2, startedAt), SEATS.P2, endsAt)).toMatchObject({
+        phase: ROOM_PHASES.GAME_OVER,
+        reason: GAME_OVER_REASONS.DISCONNECT_FORFEIT,
+        isRematchOffered,
+      });
+    },
+  );
+
+  it('refuses a JOIN_ROOM into a waiting room at the age ROOM_NOT_FOUND, its ROOM_AGE timer not run yet', () => {
+    const state = deepFreeze(waitingRoom());
+    const join = {
+      type: CLIENT_EVENTS.JOIN_ROOM,
+      payload: { roomId: state.roomId, nickname: 'Bob' },
+      playerSecret: P2_SECRET,
+    } as const;
+    expect(applyCommand(state, join, NOW + MAX_ROOM_AGE_MS - 1)).toMatchObject({
+      ok: true,
+      state: { phase: ROOM_PHASES.RULES_NEGOTIATION },
+    });
+    expect(applyCommand(state, join, NOW + MAX_ROOM_AGE_MS)).toEqual({ ok: false, error: ERROR_CODES.ROOM_NOT_FOUND });
+  });
 
   it('still accepts LEAVE in a room that offers no rematch', () => {
     const over = endedAt(NOW + MAX_ROOM_AGE_MS);

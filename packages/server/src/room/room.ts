@@ -369,7 +369,7 @@ export function createRoom(roomId: string, creator: RoomPlayer, now: number): Wa
 export function applyCommand(state: RoomState, command: RoomCommand, now: number): TransitionResult {
   switch (command.type) {
     case CLIENT_EVENTS.JOIN_ROOM:
-      return joinRoom(state, command);
+      return joinRoom(state, command, now);
     case CLIENT_EVENTS.UPDATE_RULES:
     case CLIENT_EVENTS.CONFIRM_RULES:
       return state.phase === ROOM_PHASES.RULES_NEGOTIATION
@@ -383,16 +383,24 @@ export function applyCommand(state: RoomState, command: RoomCommand, now: number
         : reject(ERROR_CODES.WRONG_PHASE);
     case CLIENT_EVENTS.UPDATE_TARGETS:
     case CLIENT_EVENTS.FIRE:
-      return state.phase === ROOM_PHASES.IN_PROGRESS
-        ? applyBattleCommand(state, command, now)
-        : reject(ERROR_CODES.WRONG_PHASE);
+      return isMatchRunning(state, now) ? applyBattleCommand(state, command, now) : reject(ERROR_CODES.WRONG_PHASE);
     case CLIENT_EVENTS.SET_PAUSED:
-      return state.phase === ROOM_PHASES.IN_PROGRESS ? setPaused(state, command, now) : reject(ERROR_CODES.WRONG_PHASE);
+      return isMatchRunning(state, now) ? setPaused(state, command, now) : reject(ERROR_CODES.WRONG_PHASE);
     case CLIENT_EVENTS.SURRENDER:
-      return state.phase === ROOM_PHASES.IN_PROGRESS
-        ? accept(surrender(state, command.seat, now))
-        : reject(ERROR_CODES.WRONG_PHASE);
+      return isMatchRunning(state, now) ? accept(surrender(state, command.seat, now)) : reject(ERROR_CODES.WRONG_PHASE);
   }
+}
+
+/**
+ * Whether a room is in a match that can still take a command: in `IN_PROGRESS` and before `matchEndsAt` (ADR-0141).
+ * From `matchEndsAt` on, the match is over even if the `MATCH` room timer has not run yet (a busy event loop), so a
+ * shot fired late cannot change the result on hits; the timer then ends it as `TIME_LIMIT`.
+ * @param state The room.
+ * @param now Current time in epoch ms.
+ * @returns `true` while the battle commands apply.
+ */
+function isMatchRunning(state: RoomState, now: number): state is BattleRoom {
+  return state.phase === ROOM_PHASES.IN_PROGRESS && now < state.matchEndsAt;
 }
 
 /**
@@ -700,15 +708,21 @@ function openNegotiation(state: GameOverRoom): NegotiationRoom {
 
 /**
  * Seats the joiner in the free seat, `P2` unless the creator has left (ADR-0073), and starts rules negotiation. A room
- * with both seats taken is `ROOM_FULL` in every phase, so `JOIN_ROOM` never answers `WRONG_PHASE`.
+ * with both seats taken is `ROOM_FULL` in every phase, so `JOIN_ROOM` never answers `WRONG_PHASE`. A waiting room that
+ * has reached `MAX_ROOM_AGE_MS` is `ROOM_NOT_FOUND`: it is closing, and only a busy event loop has kept its `ROOM_AGE`
+ * room timer from running yet (ADR-0142).
  * @param state The room the payload's `roomId` named, in any phase.
  * @param command The join, with the joiner's nickname and secret.
- * @returns The room in `RULES_NEGOTIATION` with the room's rules and version and no confirmation, or `ROOM_FULL`. A
- * seated player who is away stays away, with their forfeit clock.
+ * @param now Current time in epoch ms, against the room's age.
+ * @returns The room in `RULES_NEGOTIATION` with the room's rules and version and no confirmation, or `ROOM_FULL`, or
+ * `ROOM_NOT_FOUND`. A seated player who is away stays away, with their forfeit clock.
  */
-function joinRoom(state: RoomState, command: JoinRoomCommand): TransitionResult {
+function joinRoom(state: RoomState, command: JoinRoomCommand, now: number): TransitionResult {
   if (state.phase !== ROOM_PHASES.WAITING_FOR_OPPONENT) {
     return reject(ERROR_CODES.ROOM_FULL);
+  }
+  if (now >= state.createdAt + MAX_ROOM_AGE_MS) {
+    return reject(ERROR_CODES.ROOM_NOT_FOUND);
   }
   const joiner: RoomPlayer = { nickname: command.payload.nickname, playerSecret: command.playerSecret };
   const seated = state.players;
