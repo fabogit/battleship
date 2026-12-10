@@ -85,15 +85,21 @@ export async function shipCells(grid: Locator): Promise<string[]> {
     .map((label) => label.slice(0, -suffix.length));
 }
 
+/** The words a cell's name gets once a shot landed on it: `miss`, `hit` or `sunk`. */
+const SHOT_OUTCOME_WORDS: readonly string[] = [
+  BOARD_GRID_TEXT.states.miss,
+  BOARD_GRID_TEXT.states.hit,
+  BOARD_GRID_TEXT.states.sunk,
+].filter((word) => word !== null);
+
 /**
  * Lists the cells of a board that a shot has landed on, whatever it found.
  * @param grid The board, once it shows.
  * @returns Their names, e.g. `B7`, row by row.
  */
 export async function firedCells(grid: Locator): Promise<string[]> {
-  const outcomes = [BOARD_GRID_TEXT.states.miss, BOARD_GRID_TEXT.states.hit, BOARD_GRID_TEXT.states.sunk];
   return (await cellLabels(grid))
-    .filter((label) => outcomes.some((outcome) => label.endsWith(`, ${outcome ?? ''}`)))
+    .filter((label) => SHOT_OUTCOME_WORDS.some((outcome) => label.endsWith(`, ${outcome}`)))
     .map((label) => label.slice(0, label.indexOf(',')));
 }
 
@@ -388,8 +394,12 @@ export async function fire(shooter: Player, target: string): Promise<void> {
   await cell(enemyWaters, target).click();
   await expect(page.getByText(BATTLE_TEXT.aimingAt(target))).toBeVisible();
   await page.getByRole('button', { name: BATTLE_TEXT.fire, exact: true }).click();
-  // The shot's result replaces the bare name: `B7, miss`, `B7, hit` or `B7, sunk`.
-  await expect(cell(enemyWaters, target)).not.toHaveAccessibleName(target);
+  // The aimed cell is already named `B7, target` (the overlay of the draft), so only the outcome the `STATE` brings tells
+  // that the shot landed: `B7, miss`, `B7, hit` or `B7, sunk`. Returning earlier hands the next step a page that has not
+  // yet had that `STATE`, still showing the shooter's turn.
+  await expect(cell(enemyWaters, target)).toHaveAccessibleName(
+    new RegExp(`^${target}, (${SHOT_OUTCOME_WORDS.join('|')})`),
+  );
 }
 
 /**
