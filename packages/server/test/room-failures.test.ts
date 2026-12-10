@@ -488,4 +488,25 @@ describe('a handshake check that throws', () => {
     await back.inbox.state();
     await expectToPlay({ p1, p2: back, roomId, sessions });
   });
+
+  it('closes that connection when the lookup again at connection throws, and changes nothing (ADR-0140)', async () => {
+    await startLogged();
+    const seated = await placingPlayers();
+    const { roomId, sessions } = seated;
+    const before = rooms.get(roomId);
+    const findSeat = rooms.findSeat.bind(rooms);
+    // The middleware's lookup goes through; the one when the socket connects throws.
+    vi.spyOn(rooms, 'findSeat').mockImplementationOnce(findSeat).mockImplementationOnce(fault);
+
+    const back = await player(sessions.P2);
+    const reason = await new Promise<string>((resolve) => {
+      back.socket.once('disconnect', resolve);
+    });
+
+    expect(reason).toBe('transport close');
+    expectLoggedFailure('Handshake failed', {});
+    expect(rooms.get(roomId)).toBe(before);
+    // The socket that held the seat was not replaced, and the room plays on.
+    await expectToPlay(seated);
+  });
 });

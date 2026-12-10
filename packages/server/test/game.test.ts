@@ -29,6 +29,7 @@ import { io as connect, type Socket } from 'socket.io-client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { COMMAND_EVENTS } from '../src/plugins/room-handlers.js';
+import type { GameSocket } from '../src/plugins/socket-io.js';
 import {
   agreeOnRules,
   app,
@@ -612,6 +613,79 @@ describe('handshake', () => {
         await inbox.state();
       }
       expect(app.io.of('/').sockets.size).toBe(2);
+    },
+  );
+
+  it.each([
+    {
+      change: 'the room closed',
+      apply: (roomId: string) => {
+        rooms.remove(roomId);
+      },
+    },
+    {
+      change: 'the seat was freed',
+      apply: (roomId: string) => {
+        rooms.leave(roomId, SEATS.P2);
+      },
+    },
+  ])(
+    'ends a session whose seat went between the handshake and connection ($change): no binding, SESSION_INVALID on the retry (#141)',
+    async ({ apply }) => {
+      await start();
+      const { p1, roomId, sessions } = await seatedPlayers();
+      // Socket.io connects a socket one `process.nextTick` after its middlewares (`Namespace._add`). A middleware
+      // registered after the handshake's runs before that window ends, as another socket's command could.
+      let resumed: GameSocket | undefined;
+      app.io.use((socket, next) => {
+        if (resumed === undefined) {
+          resumed = socket;
+          apply(roomId);
+        }
+        next();
+      });
+
+      const socket: ClientSocket = track(
+        connect(baseUrl, {
+          transports: ['websocket'],
+          reconnectionDelay: 0,
+          auth: { protocolVersion: PROTOCOL_VERSION, session: sessions.P2 },
+        }),
+      );
+      const received: string[] = [];
+      const firstEvent = new Promise<string>((resolve) => {
+        socket.onAny((event: string) => {
+          received.push(event);
+          resolve(`event ${event}`);
+        });
+      });
+      const dropped = new Promise<string>((resolve) => {
+        socket.once('disconnect', (reason) => {
+          resolve(`disconnect ${reason}`);
+        });
+      });
+      const refused = new Promise<string>((resolve) => {
+        socket.once('connect_error', (error) => {
+          resolve(error.message);
+        });
+      });
+      await new Promise<void>((resolve) => {
+        socket.once('connect', () => {
+          resolve();
+        });
+      });
+      // The socket connected bound to nothing and outside the room: it plays no seat, and no room event reaches it.
+      expect(resumed?.data.binding).toBeUndefined();
+      expect(app.io.sockets.adapter.rooms.get(roomId)?.has(resumed?.id ?? '') ?? false).toBe(false);
+
+      // The server closed the connection, so Socket.io reconnects; its handshake sends the same session, which the
+      // middleware refuses, as after a server restart (ADR-0070).
+      expect(await Promise.race([dropped, firstEvent])).toBe('disconnect transport close');
+      expect(await refused).toBe(ERROR_CODES.SESSION_INVALID);
+      expect(socket.active).toBe(false);
+      expect(received).toEqual([]);
+      // The other player was told nothing.
+      await expectNothingPending(p1);
     },
   );
 
