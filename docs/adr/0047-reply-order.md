@@ -19,6 +19,7 @@ After an accepted command, the server sends, in this order: the ack to the sende
 ## Links
 
 - Added on 2026-10-08 for the socket handlers ([#15](https://github.com/fabogit/battleship/issues/15)).
+- Amended on 2026-12-09 ([#140](https://github.com/fabogit/battleship/issues/140)): the order holds on the wire, but on polling the client runs the `STATE` listeners before the code that awaited the ack: what that `STATE` needs is recorded in the ack's `onAck` hook ([ADR-0144](0144-ack-hook-before-state.md)).
 - Spec: [Server: Socket handlers](../server.md#socket-handlers) · [Protocol: Server → client](../protocol.md#server--client)
 - Related: [ADR-0035](0035-command-acks.md) (command acks) · [ADR-0037](0037-room-transition-shape.md) (room transition shape)
 - Issues: [#15](https://github.com/fabogit/battleship/issues/15) · [#29](https://github.com/fabogit/battleship/issues/29) (dice roll)

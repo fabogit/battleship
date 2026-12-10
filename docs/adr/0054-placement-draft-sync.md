@@ -22,6 +22,7 @@ During placement the view draws the client's own copy of the draft, not the snap
 ## Links
 
 - Added on 2026-10-08 for the placement view ([#19](https://github.com/fabogit/battleship/issues/19)).
+- Amended on 2026-12-09 ([#140](https://github.com/fabogit/battleship/issues/140)): the update count drops in the ack's own delivery (`onAck`), not after the promise, so the `STATE` sent right behind the ack, as polling delivers it, already replaces the draft ([ADR-0144](0144-ack-hook-before-state.md)).
 - Spec: [Client: Board & interaction](../client.md#board--interaction)
 - Related: [ADR-0005](0005-placement-sync.md) (whole draft on every change), [ADR-0035](0035-command-acks.md) (acks and transport errors), [ADR-0047](0047-reply-order.md) (reply order), [ADR-0053](0053-placement-taps.md) (the tap model)
 - Issues: [#19](https://github.com/fabogit/battleship/issues/19), [#21](https://github.com/fabogit/battleship/issues/21) (session restore), [#28](https://github.com/fabogit/battleship/issues/28) (placement timer)

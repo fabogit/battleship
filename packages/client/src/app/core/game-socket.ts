@@ -248,19 +248,33 @@ export class GameSocketService {
    * Sends a command and waits for its ack (docs/protocol.md#client--server, ADR-0035). Never rejects: a refused command
    * resolves with the server's `AckFailure`, a command that got no reply with a `TransportFailure`. Nothing is sent
    * while the socket is not connected, so a command is never queued for a later reconnection.
+   *
+   * `onAck` is for state that the `STATE` after the ack must find already in place (ADR-0144). Socket.io decodes every
+   * packet of a polling payload at once and delivers each in its own microtask, so a `STATE` sent right after the ack
+   * runs before the code awaiting this promise resumes. `onAck` runs inside the ack's own delivery, before the promise
+   * resolves, and so before any packet decoded after the ack.
    * @param event The command.
    * @param payload Its payload, as the command's guard in core expects it.
+   * @param onAck Called once with the same result the promise resolves with, also when there was no reply.
    * @returns The server's reply, or why there was none.
    */
-  emitWithAck<E extends CommandEvent>(event: E, payload: CommandPayload<E>): Promise<CommandResult<E>> {
+  emitWithAck<E extends CommandEvent>(
+    event: E,
+    payload: CommandPayload<E>,
+    onAck?: (result: CommandResult<E>) => void,
+  ): Promise<CommandResult<E>> {
     if (!this.socket.connected) {
-      return Promise.resolve({ ok: false, error: TRANSPORT_ERRORS.NOT_CONNECTED });
+      const result: CommandResult<E> = { ok: false, error: TRANSPORT_ERRORS.NOT_CONNECTED };
+      onAck?.(result);
+      return Promise.resolve(result);
     }
     return new Promise((resolve) => {
       // Socket.io calls the ack with an error both on timeout and when the connection drops first; either way the
       // reply is lost, so both are `NO_ACK`. The error is `null` when the ack arrives in time.
       this.socket.timeout(ACK_TIMEOUT_MS).emit(event, payload, (error: Error | null, response: AckOf<E>) => {
-        resolve(error === null ? response : { ok: false, error: TRANSPORT_ERRORS.NO_ACK });
+        const result: CommandResult<E> = error === null ? response : { ok: false, error: TRANSPORT_ERRORS.NO_ACK };
+        onAck?.(result);
+        resolve(result);
       });
     });
   }

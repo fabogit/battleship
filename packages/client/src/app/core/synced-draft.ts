@@ -16,8 +16,15 @@ export interface SyncedDraftOptions<T, F> {
   readonly empty: T;
   /** Tells whether two drafts hold the same content, so a `STATE` that changes nothing does not notify the readers. */
   readonly equal: (a: T, b: T) => boolean;
-  /** Sends the whole draft with its update command (ADR-0005); never rejects, like `emitWithAck`. */
-  readonly send: (draft: T) => Promise<CommandResult<CommandEvent>>;
+  /**
+   * Sends the whole draft with its update command (ADR-0005) and passes `onAck` on to `emitWithAck`, which calls it with
+   * the reply before any `STATE` that follows the ack (ADR-0144). Never rejects, like `emitWithAck`. A store that needs
+   * more from the ack, such as the version it carries, reads it first and then calls `onAck`.
+   */
+  readonly send: (
+    draft: T,
+    onAck: (result: CommandResult<CommandEvent>) => void,
+  ) => Promise<CommandResult<CommandEvent>>;
   /**
    * The store's live-region feedback: set by an update with its draft, cleared when a failed update is rolled back
    * while it still holds the latest update's feedback.
@@ -37,7 +44,8 @@ export interface SyncedDraft<T, F> {
   readonly draft: Signal<T>;
   /**
    * Whether an update was sent and its ack has not arrived yet, whatever the ack says. While it is true, `STATE` does
-   * not replace the draft.
+   * not replace the draft. It turns false inside the ack's delivery (ADR-0144), so the `STATE` that answers the last
+   * update, sent right after its ack, already replaces the draft.
    */
   readonly isUpdatePending: Signal<boolean>;
   /**
@@ -102,7 +110,9 @@ export function createSyncedDraft<T, F>(options: SyncedDraftOptions<T, F>): Sync
       }
       draft.set(next);
       updatesInFlight.update((count) => count + 1);
-      void send(next).then((result) => {
+      // Settled from the ack's own delivery, not from the promise: a `STATE` sent right after the ack runs before
+      // the promise's continuations do (ADR-0144).
+      void send(next, (result) => {
         updatesInFlight.update((count) => count - 1);
         if (result.ok) {
           error.set(null);

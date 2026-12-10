@@ -103,7 +103,7 @@ function shipCellCount(): number {
 
 beforeEach(async () => {
   socket = new FakeGameSocket();
-  socket.emitWithAck.mockResolvedValue({ ok: true });
+  socket.answerWith({ ok: true });
   TestBed.configureTestingModule({ providers: [provideFakeGameSocket(socket)] });
   TestBed.inject(GameStateService);
   socket.fire(SERVER_EVENTS.STATE, placementSnapshot(ROOM_ID));
@@ -178,9 +178,13 @@ describe('Placement', () => {
 
     await tap(cell('C4'));
 
-    expect(socket.emitWithAck).toHaveBeenCalledExactlyOnceWith(CLIENT_EVENTS.UPDATE_PLACEMENT, {
-      ships: [{ type: SHIP_TYPES.CRUISER, start: { x: 3, y: 2 }, orientation: ORIENTATIONS.HORIZONTAL }],
-    });
+    expect(socket.emitWithAck).toHaveBeenCalledExactlyOnceWith(
+      CLIENT_EVENTS.UPDATE_PLACEMENT,
+      {
+        ships: [{ type: SHIP_TYPES.CRUISER, start: { x: 3, y: 2 }, orientation: ORIENTATIONS.HORIZONTAL }],
+      },
+      expect.any(Function),
+    );
     expect(cell('C4').getAttribute('aria-label')).toBe('C4, ship, selected');
     expect(cell('C6').dataset['state']).toBe(CELL_STATES.SHIP);
     expect(feedback()).toBe(PLACEMENT_TEXT.placedAt('Cruiser', 'C4', 'horizontal'));
@@ -196,7 +200,11 @@ describe('Placement', () => {
 
     expect(shipCellCount()).toBe(0);
     expect(dockButton(SHIP_TYPES.CRUISER).classList).not.toContain('is-placed');
-    expect(socket.emitWithAck).toHaveBeenLastCalledWith(CLIENT_EVENTS.UPDATE_PLACEMENT, { ships: [] });
+    expect(socket.emitWithAck).toHaveBeenLastCalledWith(
+      CLIENT_EVENTS.UPDATE_PLACEMENT,
+      { ships: [] },
+      expect.any(Function),
+    );
   });
 
   it('previews a refused position on the board and says why', async () => {
@@ -353,7 +361,7 @@ describe('Placement', () => {
     [ERROR_CODES.SERVER_ERROR, PLACEMENT_TEXT.errors.SERVER_ERROR],
   ])('explains a command refused with %s', async (error, message) => {
     await receive({ myShips: FULL_FLEET });
-    socket.emitWithAck.mockResolvedValueOnce({ ok: false, error });
+    socket.answerNextWith({ ok: false, error });
 
     await tap(button(PLACEMENT_TEXT.confirm));
 

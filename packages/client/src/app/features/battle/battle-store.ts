@@ -164,7 +164,7 @@ export class BattleStore {
     read: (snapshot) => snapshot.battle?.myDraftTargets ?? null,
     empty: [],
     equal: isSameTargets,
-    send: (targets) => this.socket.emitWithAck(CLIENT_EVENTS.UPDATE_TARGETS, { targets }),
+    send: (targets, onAck) => this.socket.emitWithAck(CLIENT_EVENTS.UPDATE_TARGETS, { targets }, onAck),
     feedback: this.feedbackSignal,
     error: this.errorSignal,
   });

@@ -22,6 +22,7 @@ A polite live region on the rules screen says what the latest `STATE` changed, w
 ## Links
 
 - Added on 2026-10-29 for the rules negotiation UI ([#27](https://github.com/fabogit/battleship/issues/27)).
+- Amended on 2026-12-09 ([#140](https://github.com/fabogit/battleship/issues/140)): the version an `UPDATE_RULES` got is recorded from the ack's own delivery, because on polling the `STATE` after the ack runs before the code awaiting it ([ADR-0144](0144-ack-hook-before-state.md)).
 - Spec: [Client: Rules screen](../client.md#rules-screen)
 - Related: [ADR-0003](0003-rules-editing.md) (any edit clears both confirmations) · [ADR-0047](0047-reply-order.md) (reply order) · [ADR-0077](0077-opponent-presence-banner.md) (presence banner) · [ADR-0086](0086-rules-edits-sent-at-once.md) (edits sent at once)
 - Issues: [#27](https://github.com/fabogit/battleship/issues/27)

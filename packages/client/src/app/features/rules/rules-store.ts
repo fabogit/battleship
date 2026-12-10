@@ -145,14 +145,15 @@ export class RulesStore {
     read: (snapshot) => (snapshot.phase === ROOM_PHASES.RULES_NEGOTIATION ? snapshot.rules : null),
     empty: DEFAULT_RULES,
     equal: areSameRules,
-    send: async (rules) => {
-      const result = await this.socket.emitWithAck(CLIENT_EVENTS.UPDATE_RULES, { rules });
-      if (result.ok) {
-        this.ackedVersions.add(result.rulesVersion);
-        this.lastAckedVersion.update((version) => Math.max(version, result.rulesVersion));
-      }
-      return result;
-    },
+    send: (rules, onAck) =>
+      this.socket.emitWithAck(CLIENT_EVENTS.UPDATE_RULES, { rules }, (result) => {
+        // Before the draft settles and before the `STATE` after the ack: both read what is recorded here (ADR-0144).
+        if (result.ok) {
+          this.ackedVersions.add(result.rulesVersion);
+          this.lastAckedVersion.update((version) => Math.max(version, result.rulesVersion));
+        }
+        onAck(result);
+      }),
     feedback: this.noticeSignal,
     error: this.errorSignal,
   });

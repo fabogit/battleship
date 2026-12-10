@@ -1,17 +1,24 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
-import { ERROR_CODES, SERVER_EVENTS, type CommandEvent, type ErrorCode } from '@battleship/core';
+import {
+  CLIENT_EVENTS,
+  DEFAULT_RULES,
+  ERROR_CODES,
+  SERVER_EVENTS,
+  type CommandEvent,
+  type ErrorCode,
+} from '@battleship/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FakeGameSocket, negotiationSnapshot, provideFakeGameSocket } from '../../testing/fake-game-socket';
 import { createRoomId } from '../../testing/session-fixtures';
 import { TRANSPORT_ERRORS, type CommandResult, type TransportError } from './game-socket';
-import { createSyncedDraft, type SyncedDraft } from './synced-draft';
+import { createSyncedDraft, type SyncedDraft, type SyncedDraftOptions } from './synced-draft';
 
 const ROOM_ID = createRoomId(0);
 
 let socket: FakeGameSocket;
-let send: ReturnType<typeof vi.fn<(draft: number) => Promise<CommandResult<CommandEvent>>>>;
+let send: ReturnType<typeof vi.fn<SyncedDraftOptions<number, string>['send']>>;
 let sync: SyncedDraft<number, string>;
 let error: ReturnType<typeof signal<ErrorCode | TransportError | null>>;
 
@@ -21,12 +28,18 @@ let error: ReturnType<typeof signal<ErrorCode | TransportError | null>>;
  */
 function holdNextReply(): (result: CommandResult<CommandEvent>) => void {
   let answer: (result: CommandResult<CommandEvent>) => void = () => undefined;
-  send.mockReturnValueOnce(
-    new Promise((resolve) => {
-      answer = resolve;
-    }),
+  send.mockImplementationOnce(
+    (_draft, onAck) =>
+      new Promise((resolve) => {
+        answer = (result) => {
+          onAck(result);
+          resolve(result);
+        };
+      }),
   );
-  return answer;
+  return (result) => {
+    answer(result);
+  };
 }
 
 /** Lets pending acks resolve. */
@@ -38,7 +51,7 @@ async function settle(): Promise<void> {
 beforeEach(() => {
   socket = new FakeGameSocket();
   TestBed.configureTestingModule({ providers: [provideFakeGameSocket(socket)] });
-  send = vi.fn<(draft: number) => Promise<CommandResult<CommandEvent>>>();
+  send = vi.fn<SyncedDraftOptions<number, string>['send']>();
   error = signal<ErrorCode | TransportError | null>(null);
   // A draft of one number, the rules version, keeps the sync itself in view.
   sync = TestBed.runInInjectionContext(() =>
@@ -104,6 +117,50 @@ describe('createSyncedDraft', () => {
       await settle();
       socket.fire(SERVER_EVENTS.STATE, negotiationSnapshot(ROOM_ID, { rulesVersion: 5 }));
       expect(sync.draft()).toBe(5);
+    });
+  });
+
+  describe('createSyncedDraft with a STATE right behind the ack (ADR-0144)', () => {
+    beforeEach(() => {
+      send.mockImplementation((_draft, onAck) =>
+        socket.emitWithAck(CLIENT_EVENTS.UPDATE_RULES, { rules: DEFAULT_RULES }, onAck),
+      );
+      socket.holdReplies();
+    });
+
+    it('replaces the draft with the STATE the last update is answered by', async () => {
+      sync.update(1);
+
+      socket.reply({ ok: true }, [SERVER_EVENTS.STATE, negotiationSnapshot(ROOM_ID, { rulesVersion: 7 })]);
+      await settle();
+
+      expect(sync.draft()).toBe(7);
+      expect(sync.isUpdatePending()).toBe(false);
+    });
+
+    it('still ignores the STATE of an earlier update while a later one is in flight', async () => {
+      sync.update(1);
+      sync.update(2);
+
+      socket.reply({ ok: true }, [SERVER_EVENTS.STATE, negotiationSnapshot(ROOM_ID, { rulesVersion: 1 })]);
+      await settle();
+      expect(sync.draft()).toBe(2);
+
+      socket.reply({ ok: true }, [SERVER_EVENTS.STATE, negotiationSnapshot(ROOM_ID, { rulesVersion: 2 })]);
+      await settle();
+      expect(sync.draft()).toBe(2);
+      expect(sync.isUpdatePending()).toBe(false);
+    });
+
+    it("puts back the server's draft when the update is refused, before any STATE behind the refusal", async () => {
+      socket.fire(SERVER_EVENTS.STATE, negotiationSnapshot(ROOM_ID, { rulesVersion: 4 }));
+      sync.update(9);
+
+      socket.reply({ ok: false, error: ERROR_CODES.STALE_RULES });
+      await settle();
+
+      expect(sync.draft()).toBe(4);
+      expect(error()).toBe(ERROR_CODES.STALE_RULES);
     });
   });
 });

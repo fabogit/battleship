@@ -7,6 +7,7 @@ import {
   SEATS,
   otherSeat,
   type BattleSnapshot,
+  type CommandEvent,
   type GameOverSnapshot,
   type PlacementSnapshot,
   type PlayerStateSnapshot,
@@ -19,15 +20,30 @@ import {
   CONNECTION_STATUSES,
   GameSocketService,
   type CloseReason,
+  type CommandResult,
   type ConnectionStatus,
 } from '../app/core/game-socket';
 
 /** A server-event listener, widened so one map can hold every event's listeners. */
 type AnyListener = (payload: never) => void;
 
+/** One server event with its payload, as `FakeGameSocket.reply` delivers it after an ack. */
+export type ServerDelivery = {
+  [E in keyof ServerToClientEvents]: readonly [event: E, payload: Parameters<ServerToClientEvents[E]>[0]];
+}[keyof ServerToClientEvents];
+
+/** A command `FakeGameSocket.emitWithAck` has taken and `reply` has not answered yet. */
+interface PendingCommand {
+  /** Ends the promise `emitWithAck` returned. */
+  readonly resolve: (result: CommandResult<CommandEvent>) => void;
+  /** The hook the caller passed, called with the reply before the promise resolves. */
+  readonly onAck: ((result: CommandResult<CommandEvent>) => void) | undefined;
+}
+
 /**
  * Stands in for `GameSocketService` in component and service tests: `status` is a writable signal, `emitWithAck` a mock
- * the test resolves, and `fire` delivers a server event to the listeners registered with `on`.
+ * the test answers with `reply` or resolves itself, and `fire` delivers a server event to the listeners registered with
+ * `on`.
  */
 export class FakeGameSocket {
   /** Connected by default; tests set it to see the waiting states. */
@@ -42,10 +58,113 @@ export class FakeGameSocket {
   readonly connect = vi.fn<() => void>();
   /** Records calls; does not change `status`. */
   readonly reconnect = vi.fn<() => void>();
-  /** Resolve it with `mockResolvedValue` to answer a command. */
-  readonly emitWithAck = vi.fn<GameSocketService['emitWithAck']>();
+  /**
+   * Holds every command until `reply` answers it, in the order they were sent. `answerWith` and `holdNextReply` change
+   * that for the next commands; `holdReplies` puts it back. Resolving it with `mockResolvedValue` never calls the
+   * `onAck` hook, which the stores' synced drafts rely on (ADR-0144): use `answerWith` for commands of a draft.
+   */
+  readonly emitWithAck = vi.fn<GameSocketService['emitWithAck']>(this.holdCommand.bind(this));
+  /** Commands taken by the default `emitWithAck` and not answered yet, oldest first. */
+  private readonly pending: PendingCommand[] = [];
   /** Listeners by event name. */
   private readonly listeners = new Map<string, Set<AnyListener>>();
+
+  /** Makes `emitWithAck` hold every command until `reply` answers it again, after `answerWith`. */
+  holdReplies(): void {
+    this.emitWithAck.mockImplementation(this.holdCommand.bind(this));
+  }
+
+  /**
+   * Answers every command from now on with the same reply, one microtask after it was sent; the `onAck` hook runs first.
+   * @param result The reply.
+   */
+  answerWith(result: CommandResult<CommandEvent>): void {
+    this.emitWithAck.mockImplementation(this.answerer(result));
+  }
+
+  /**
+   * Answers the next command only with this reply, like `answerWith`.
+   * @param result The reply.
+   */
+  answerNextWith(result: CommandResult<CommandEvent>): void {
+    this.emitWithAck.mockImplementationOnce(this.answerer(result));
+  }
+
+  /**
+   * Holds the next command only, until the test calls the returned function with its reply.
+   * @returns Answers the command: the `onAck` hook runs, then the promise resolves. Call it after the command was sent.
+   */
+  holdNextReply(): (result: CommandResult<CommandEvent>) => void {
+    let answer: (result: CommandResult<CommandEvent>) => void = () => undefined;
+    this.emitWithAck.mockImplementationOnce(
+      (_event, _payload, onAck) =>
+        new Promise((resolve) => {
+          answer = (result) => {
+            onAck?.(result);
+            resolve(result);
+          };
+        }),
+    );
+    return (result) => {
+      answer(result);
+    };
+  }
+
+  /**
+   * Builds the implementation of a command that is answered at once.
+   * @param result The reply.
+   * @returns An `emitWithAck` implementation.
+   */
+  private answerer(result: CommandResult<CommandEvent>): GameSocketService['emitWithAck'] {
+    return (_event, _payload, onAck) =>
+      new Promise((resolve) => {
+        queueMicrotask(() => {
+          onAck?.(result);
+          resolve(result);
+        });
+      });
+  }
+
+  /**
+   * Takes a command and keeps it until `reply` answers it.
+   * @param _event The command, which the fake does not look at.
+   * @param _payload Its payload, which the fake does not look at; the test reads it from `emitWithAck.mock.calls`.
+   * @param onAck The hook the caller passed.
+   * @returns Resolves with the reply.
+   */
+  private holdCommand(
+    _event: CommandEvent,
+    _payload: unknown,
+    onAck?: (result: never) => void,
+  ): Promise<CommandResult<CommandEvent>> {
+    return new Promise((resolve) => {
+      this.pending.push({ resolve, onAck: onAck as PendingCommand['onAck'] });
+    });
+  }
+
+  /**
+   * Answers the oldest unanswered command and then delivers server events, the way Socket.io hands over a polling
+   * payload that holds an ack and the `STATE` after it: every packet is queued as its own microtask when the payload
+   * is decoded, so the events run before the code awaiting the ack resumes (socket.io-client `manager.ondecoded`).
+   * The `onAck` hook runs in the ack's own microtask, before the promise resolves.
+   * @param result The reply to the command.
+   * @param deliveries The server events that follow the ack in the same payload, in order.
+   */
+  reply(result: CommandResult<CommandEvent>, ...deliveries: readonly ServerDelivery[]): void {
+    const command = this.pending.shift();
+    if (command === undefined) {
+      throw new Error('FakeGameSocket.reply: no command is waiting for its ack');
+    }
+    queueMicrotask(() => {
+      command.onAck?.(result);
+      command.resolve(result);
+    });
+    for (const [event, payload] of deliveries) {
+      queueMicrotask(() => {
+        this.fire(event, payload);
+      });
+    }
+  }
 
   /**
    * Registers a listener, like `GameSocketService.on`.
