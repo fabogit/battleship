@@ -15,6 +15,7 @@ import {
 } from '@battleship/core';
 
 import { TRANSPORT_ERRORS } from '../../core/game-socket';
+import type { MatchResult } from '../../core/game-state';
 import { formatCoordinate } from '../../shared/board-grid/coordinates';
 import {
   BATTLE_FEEDBACK,
@@ -49,6 +50,13 @@ export interface RematchText {
   readonly playAgain: string;
   /** The toggle for `CHANGE_RULES`. */
   readonly changeRules: string;
+  /**
+   * In place of the toggles and the choices when the room offers no rematch: it was `MAX_ROOM_AGE_MS` old when the
+   * match ended (ADR-0142). Only leaving is left.
+   * @param hours `MAX_ROOM_AGE_MS` in hours.
+   * @returns The sentence.
+   */
+  readonly notOffered: (hours: number) => string;
   /** The link home, which the leave guard turns into `LEAVE_ROOM`. */
   readonly leave: string;
   /** The link home while `LEAVE_ROOM` waits for its ack. */
@@ -199,6 +207,14 @@ export interface BattleText {
    * @returns The sentence.
    */
   readonly opponentAfk: (nickname: string, left: number) => string;
+  /**
+   * While the match has `MATCH_ENDING_WARNING_MS` left or less (ADR-0141), with a minute or more to go.
+   * @param minutes The time left, in whole minutes rounded up, at least 1.
+   * @returns The sentence.
+   */
+  readonly matchEnding: (minutes: number) => string;
+  /** In place of `matchEnding` for the last minute (ADR-0141). */
+  readonly matchEndingLastMinute: string;
   /** The button firing the turn. */
   readonly fire: string;
   /** The fire button while its command runs. */
@@ -370,10 +386,15 @@ export interface BattleText {
   readonly wonHeading: string;
   /** The heading at game over for the loser. */
   readonly lostHeading: string;
-  /** The heading at game over without a winner. */
+  /** The heading at game over without a winner, when both players let too many turns run out (`ABANDONED`). */
   readonly abandonedHeading: string;
-  /** Why the match ended, by reason, given the opponent's nickname and whether the player won. */
-  readonly reasons: Readonly<Record<GameOverReason, (nickname: string, hasWon: boolean) => string>>;
+  /** The heading at game over when the time limit ended the match with as many hits on each fleet (ADR-0141). */
+  readonly drawHeading: string;
+  /**
+   * Why the match ended, by reason, given the opponent's nickname and how the match ended for the player: who won, and
+   * the hits on each fleet, which `TIME_LIMIT` says.
+   */
+  readonly reasons: Readonly<Record<GameOverReason, (nickname: string, result: MatchResult) => string>>;
   /**
    * At game over, about the tracking board.
    * @param nickname The opponent's nickname.
@@ -433,6 +454,9 @@ export const BATTLE_TEXT: BattleText = {
     left === 1
       ? `One more timeout and ${nickname} loses.`
       : `${String(left)} more timeouts in a row and ${nickname} loses.`,
+  matchEnding: (minutes) =>
+    `The match ends in ${String(minutes)} ${minutes === 1 ? 'minute' : 'minutes'}: the player with more hits then wins.`,
+  matchEndingLastMinute: 'The match ends in less than a minute: the player with more hits then wins.',
   fire: 'Fire',
   firing: 'Firing…',
   pickTarget: 'Tap a cell to aim.',
@@ -516,21 +540,32 @@ export const BATTLE_TEXT: BattleText = {
   wonHeading: 'You won!',
   lostHeading: 'You lost',
   abandonedHeading: 'Match abandoned',
+  drawHeading: 'Draw',
   reasons: {
-    [GAME_OVER_REASONS.FLEET_DESTROYED]: (nickname, hasWon) =>
+    [GAME_OVER_REASONS.FLEET_DESTROYED]: (nickname, { hasWon }) =>
       hasWon ? `You sank ${nickname}'s whole fleet.` : `${nickname} sank your whole fleet.`,
-    [GAME_OVER_REASONS.SURRENDER]: (nickname, hasWon) => (hasWon ? `${nickname} surrendered.` : 'You surrendered.'),
-    [GAME_OVER_REASONS.AFK_FORFEIT]: (nickname, hasWon) =>
+    [GAME_OVER_REASONS.SURRENDER]: (nickname, { hasWon }) => (hasWon ? `${nickname} surrendered.` : 'You surrendered.'),
+    [GAME_OVER_REASONS.AFK_FORFEIT]: (nickname, { hasWon }) =>
       hasWon ? `${nickname} let too many turns run out.` : 'You let too many turns run out.',
-    [GAME_OVER_REASONS.DISCONNECT_FORFEIT]: (nickname, hasWon) =>
+    [GAME_OVER_REASONS.DISCONNECT_FORFEIT]: (nickname, { hasWon }) =>
       hasWon ? `${nickname} did not come back in time.` : 'You were away for too long.',
     [GAME_OVER_REASONS.ABANDONED]: () => 'Both players let too many turns run out.',
+    [GAME_OVER_REASONS.TIME_LIMIT]: (nickname, { hasWon, isDraw, myHits, opponentHits }) => {
+      if (isDraw) {
+        return `Time ran out with ${String(myHits)} ${myHits === 1 ? 'hit' : 'hits'} each.`;
+      }
+      return hasWon
+        ? `Time ran out, and you had more hits: ${String(myHits)} against ${nickname}'s ${String(opponentHits)}.`
+        : `Time ran out, and ${nickname} had more hits: ${String(opponentHits)} against your ${String(myHits)}.`;
+    },
   },
   revealed: (nickname) => `Enemy waters now shows ${nickname}'s whole fleet, the ships you did not find included.`,
   rematch: {
     label: 'Play again?',
     playAgain: 'Play again',
     changeRules: 'Change rules',
+    notOffered: (hours) =>
+      `This room has been open for ${String(hours)} hours, so it offers no rematch. Leave it and create a new room to play again.`,
     leave: 'Leave room',
     leaving: 'Leaving…',
     mine: (choice) => {

@@ -147,6 +147,22 @@ export function countSurvivingShips(board: Board): number {
 }
 
 /**
+ * Counts the hits on a board: the cells of its fleet that a shot landed on, each once (ADR-0141). What decides a match
+ * that reaches `MAX_MATCH_MS`. Derived from the shot coordinates, as sinks are, never from the stored outcomes.
+ * @param board A fleet and the shots fired at it.
+ * @returns From 0 to the number of cells in the fleet (17 for the standard fleet).
+ * @example
+ * countHits({ ships: fleet, shots: [] }); // 0
+ */
+export function countHits(board: Board): number {
+  const shotCells = shotCellIndices(board.shots);
+  return board.ships.reduce(
+    (hits, ship) => hits + ship.coordinates.filter((cell) => shotCells.has(toCellIndex(cell))).length,
+    0,
+  );
+}
+
+/**
  * Tells whether a ship has no intact cell: the one definition of a sunk ship, which `resolveTurn` (per target and for
  * the winner) and `shotsAllowed` (through `countSurvivingShips`) share.
  * @param ship A placed ship.

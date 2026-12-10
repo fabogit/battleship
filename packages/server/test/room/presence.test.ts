@@ -40,7 +40,7 @@ import {
 /** A match P1 won on its last shot, both players connected. */
 function gameOverRoom(): RoomState {
   const state = battleRoom();
-  return endMatch(state, state.battle, SEATS.P1, GAME_OVER_REASONS.FLEET_DESTROYED);
+  return endMatch(state, state.battle, SEATS.P1, GAME_OVER_REASONS.FLEET_DESTROYED, NOW);
 }
 
 /**
@@ -142,7 +142,7 @@ describe('forfeit clock', () => {
 
 describe('forfeitSeat', () => {
   it('closes a waiting room whose only player forfeits', () => {
-    expect(forfeitSeat(disconnectSeat(waitingRoom(), SEATS.P1, NOW), SEATS.P1)).toBeNull();
+    expect(forfeitSeat(disconnectSeat(waitingRoom(), SEATS.P1, NOW), SEATS.P1, NOW)).toBeNull();
   });
 
   it.each(Object.values(SEATS))(
@@ -150,7 +150,7 @@ describe('forfeitSeat', () => {
     (seat) => {
       const stayer = seat === SEATS.P1 ? SEATS.P2 : SEATS.P1;
       const placed = placeAndConfirm(placementRoom(), stayer, fleet(2));
-      const state = forfeitSeat(disconnectSeat(placed, seat, NOW), seat);
+      const state = forfeitSeat(disconnectSeat(placed, seat, NOW), seat, NOW);
       expect(state).toEqual({
         phase: ROOM_PHASES.WAITING_FOR_OPPONENT,
         roomId: ROOM_ID,
@@ -158,6 +158,7 @@ describe('forfeitSeat', () => {
         rulesVersion: 0,
         players: { [seat]: null, [stayer]: placed.players[stayer] },
         disconnectedAt: { P1: null, P2: null },
+        createdAt: NOW,
       });
     },
   );
@@ -168,49 +169,52 @@ describe('forfeitSeat', () => {
     (seat) => {
       const stayer = seat === SEATS.P1 ? SEATS.P2 : SEATS.P1;
       const negotiating = editedNegotiation();
-      expect(forfeitSeat(disconnectSeat(negotiating, seat, NOW), seat)).toEqual({
+      expect(forfeitSeat(disconnectSeat(negotiating, seat, NOW), seat, NOW)).toEqual({
         phase: ROOM_PHASES.WAITING_FOR_OPPONENT,
         roomId: ROOM_ID,
         rules: { ...DEFAULT_RULES, timeoutAction: TIMEOUT_ACTIONS.PASS_TURN },
         rulesVersion: 1,
         players: { [seat]: null, [stayer]: negotiating.players[stayer] },
         disconnectedAt: { P1: null, P2: null },
+        createdAt: NOW,
       });
     },
   );
 
   it('keeps the forfeit clock of a player left behind who is away too', () => {
     const bothAway = disconnectSeat(disconnectSeat(placementRoom(), SEATS.P1, NOW), SEATS.P2, NOW + 1_000);
-    const state = forfeitSeat(bothAway, SEATS.P1);
+    const state = forfeitSeat(bothAway, SEATS.P1, NOW);
     expect(state?.disconnectedAt).toEqual({ P1: null, P2: NOW + 1_000 });
-    expect(state === null ? null : forfeitSeat(state, SEATS.P2)).toBeNull();
+    expect(state === null ? null : forfeitSeat(state, SEATS.P2, NOW)).toBeNull();
   });
 
   it.each(Object.values(SEATS))('ends a match %s forfeits with DISCONNECT_FORFEIT, the opponent winning', (seat) => {
     const away = disconnectSeat(battleRoom(), seat, NOW);
-    expect(forfeitSeat(away, seat)).toEqual({
+    expect(forfeitSeat(away, seat, NOW)).toEqual({
       phase: ROOM_PHASES.GAME_OVER,
       roomId: ROOM_ID,
       rules: DEFAULT_RULES,
       rulesVersion: 0,
       players: away.players,
       disconnectedAt: away.disconnectedAt,
+      createdAt: NOW,
       battle: (away as BattleRoom).battle,
       winner: seat === SEATS.P1 ? SEATS.P2 : SEATS.P1,
       reason: GAME_OVER_REASONS.DISCONNECT_FORFEIT,
       rematch: { P1: null, P2: null },
+      isRematchOffered: true,
     });
   });
 
   it('gives the win to the opponent even when they are away too', () => {
     const bothAway = disconnectSeat(disconnectSeat(battleRoom(), SEATS.P1, NOW), SEATS.P2, NOW + 1_000);
-    expect(forfeitSeat(bothAway, SEATS.P1)).toMatchObject({ phase: ROOM_PHASES.GAME_OVER, winner: SEATS.P2 });
+    expect(forfeitSeat(bothAway, SEATS.P1, NOW)).toMatchObject({ phase: ROOM_PHASES.GAME_OVER, winner: SEATS.P2 });
   });
 });
 
 describe('a seat freed before the match', () => {
   it('goes to the next joiner, P1 included', () => {
-    const left = leaveRoom(placementRoom(), SEATS.P1);
+    const left = leaveRoom(placementRoom(), SEATS.P1, NOW);
     if (left.state === null) {
       expect.fail('the seat was not freed');
     }
@@ -227,7 +231,7 @@ describe('a seat freed before the match', () => {
   });
 
   it('opens a new negotiation on the rules and version left behind, nobody confirmed', () => {
-    const left = leaveRoom(editedNegotiation(), SEATS.P1);
+    const left = leaveRoom(editedNegotiation(), SEATS.P1, NOW);
     if (left.state === null) {
       expect.fail('the seat was not freed');
     }
@@ -247,7 +251,7 @@ describe('a seat freed before the match', () => {
 
 describe('leaveRoom', () => {
   it('closes a waiting room its only player leaves', () => {
-    expect(leaveRoom(waitingRoom(), SEATS.P1)).toEqual({ ok: true, state: null });
+    expect(leaveRoom(waitingRoom(), SEATS.P1, NOW)).toEqual({ ok: true, state: null });
   });
 
   it.each([
@@ -255,17 +259,17 @@ describe('leaveRoom', () => {
     [ROOM_PHASES.PLACEMENT, placementRoom],
   ])('frees the seat at once in %s, like a forfeit', (_phase, room) => {
     const state = room();
-    const left = leaveRoom(state, SEATS.P2);
+    const left = leaveRoom(state, SEATS.P2, NOW);
     expect(left).toMatchObject({ ok: true, state: { phase: ROOM_PHASES.WAITING_FOR_OPPONENT } });
-    expect(left).toEqual({ ok: true, state: forfeitSeat(state, SEATS.P2) });
+    expect(left).toEqual({ ok: true, state: forfeitSeat(state, SEATS.P2, NOW) });
   });
 
   it.each([SEATS.P1, SEATS.P2])(
     'ends the match in IN_PROGRESS as a surrender by %s, the seat kept (ADR-0116)',
     (seat) => {
       const state = battleRoom();
-      const left = leaveRoom(state, seat);
-      expect(left).toEqual({ ok: true, state: surrender(state, seat) });
+      const left = leaveRoom(state, seat, NOW);
+      expect(left).toEqual({ ok: true, state: surrender(state, seat, NOW) });
       expect(left).toMatchObject({
         ok: true,
         state: {
@@ -283,7 +287,7 @@ describe('leaveRoom', () => {
     (seat) => {
       const state = gameOverRoom();
       const stayer = seat === SEATS.P1 ? SEATS.P2 : SEATS.P1;
-      expect(leaveRoom(state, seat)).toEqual({
+      expect(leaveRoom(state, seat, NOW)).toEqual({
         ok: true,
         state: {
           phase: ROOM_PHASES.WAITING_FOR_OPPONENT,
@@ -292,6 +296,7 @@ describe('leaveRoom', () => {
           rulesVersion: 0,
           players: { [seat]: null, [stayer]: state.players[stayer] },
           disconnectedAt: { P1: null, P2: null },
+          createdAt: NOW,
         },
       });
     },

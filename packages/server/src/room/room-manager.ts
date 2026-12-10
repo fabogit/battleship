@@ -7,6 +7,7 @@ import {
   createPlayerSecret,
   ERROR_CODES,
   generateRoomId,
+  MAX_ROOM_AGE_MS,
   MAX_ROOMS,
   ROOM_PHASES,
   SEATS,
@@ -34,8 +35,10 @@ import {
   endPlacement,
   nextTurnTimerAt,
   placementEndsAt,
+  timeOutMatch,
   timeOutTurn,
   type EndedPlacement,
+  type GameOverRoom,
   type RejectedTransition,
   type RoomPlayer,
   type RoomState,
@@ -151,9 +154,10 @@ export class RoomManager {
   /**
    * Opens a room and seats the creator as `P1` (`CREATE_ROOM`), under a fresh id that no open room uses.
    * @param payload The guard's copy of the payload.
+   * @param now Current time in epoch ms: the room's `createdAt`, which its age counts from (ADR-0142).
    * @returns The new room with its id and the creator's secret, or `SERVER_FULL` when `MAX_ROOMS` rooms are open.
    */
-  createRoom(payload: CreateRoomPayload): CreatedRoom | RejectedTransition {
+  createRoom(payload: CreateRoomPayload, now: number): CreatedRoom | RejectedTransition {
     if (this.#rooms.size >= MAX_ROOMS) {
       return { ok: false, error: ERROR_CODES.SERVER_FULL };
     }
@@ -162,7 +166,7 @@ export class RoomManager {
       roomId = generateRoomId(this.#rng);
     }
     const playerSecret = this.#createSecret();
-    const state = createRoom(roomId, { nickname: payload.nickname, playerSecret });
+    const state = createRoom(roomId, { nickname: payload.nickname, playerSecret }, now);
     this.#rooms.set(roomId, state);
     return { ok: true, roomId, playerSecret, state };
   }
@@ -303,6 +307,44 @@ export class RoomManager {
   }
 
   /**
+   * When a room's match ends with `TIME_LIMIT`, which the socket layer schedules as the `MATCH` room timer (ADR-0141).
+   * @param roomId The room to look at; an unknown id has none.
+   * @returns `matchEndsAt` in epoch ms, or `undefined` when the room is gone or not in `IN_PROGRESS`.
+   */
+  matchEndsAt(roomId: string): number | undefined {
+    const room = this.#rooms.get(roomId);
+    return room?.phase === ROOM_PHASES.IN_PROGRESS ? room.matchEndsAt : undefined;
+  }
+
+  /**
+   * Ends a room's match if it reached `matchEndsAt`, and stores the room in `GAME_OVER` (ADR-0141).
+   * @param roomId The room whose `MATCH` timer ran out.
+   * @param now Current time in epoch ms.
+   * @returns The room after the match, or `undefined` when the room is gone, out of `IN_PROGRESS`, or not due yet.
+   */
+  timeOutMatchDue(roomId: string, now: number): GameOverRoom | undefined {
+    const room = this.#rooms.get(roomId);
+    const ended = room?.phase === ROOM_PHASES.IN_PROGRESS ? timeOutMatch(room, now) : null;
+    if (ended === null) {
+      return undefined;
+    }
+    this.#rooms.set(roomId, ended);
+    return ended;
+  }
+
+  /**
+   * When a waiting room closes for its age, which the socket layer schedules as the `ROOM_AGE` room timer (ADR-0142):
+   * a room in `WAITING_FOR_OPPONENT` never waits past `MAX_ROOM_AGE_MS` after its creation, so it starts no new match.
+   * @param roomId The room to look at; an unknown id has none.
+   * @returns `createdAt + MAX_ROOM_AGE_MS` in epoch ms, already past for a room sent back to waiting after it, or
+   * `undefined` when the room is gone or in another phase.
+   */
+  ageClosesAt(roomId: string): number | undefined {
+    const room = this.#rooms.get(roomId);
+    return room?.phase === ROOM_PHASES.WAITING_FOR_OPPONENT ? room.createdAt + MAX_ROOM_AGE_MS : undefined;
+  }
+
+  /**
    * Runs a room's next forfeit if it is due, storing the room after it or removing a room nobody is left in.
    * @param roomId The room whose forfeit timer ran out.
    * @param now Current time in epoch ms.
@@ -314,7 +356,7 @@ export class RoomManager {
     if (room === undefined || due === null || due.at > now) {
       return undefined;
     }
-    const state = forfeitSeat(room, due.seat);
+    const state = forfeitSeat(room, due.seat, now);
     this.#store(roomId, state);
     return { seat: due.seat, state };
   }
@@ -325,15 +367,16 @@ export class RoomManager {
    * surrender (ADR-0116).
    * @param roomId The sender's room, as the caller bound it to the socket.
    * @param seat The sender's seat.
+   * @param now Current time in epoch ms, for whether a match a surrender ends still offers a rematch (ADR-0142).
    * @returns The waiting room after the seat was freed (`null` once removed), the room in `GAME_OVER` after a
    * surrender, or `ROOM_NOT_FOUND` when the room is gone.
    */
-  leave(roomId: string, seat: Seat): LeftRoom | RejectedTransition {
+  leave(roomId: string, seat: Seat, now: number): LeftRoom | RejectedTransition {
     const room = this.#rooms.get(roomId);
     if (room === undefined) {
       return { ok: false, error: ERROR_CODES.ROOM_NOT_FOUND };
     }
-    const result = leaveRoom(room, seat);
+    const result = leaveRoom(room, seat, now);
     this.#store(roomId, result.state);
     return result;
   }

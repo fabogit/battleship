@@ -4,6 +4,7 @@ import {
   CLIENT_EVENTS,
   ERROR_CODES,
   GAME_OVER_TTL_MS,
+  MAX_ROOM_AGE_MS,
   REMATCH_CHOICES,
   SERVER_EVENTS,
   type GameOverSnapshot,
@@ -34,12 +35,14 @@ function view(): HTMLElement {
  * Delivers a game-over snapshot and lets the controls render it.
  * @param rematch Both choices, as the receiver sees them.
  * @param opponent Fields of the opponent's view to override.
+ * @param isRematchOffered Whether the room offers a rematch; `false` once it was `MAX_ROOM_AGE_MS` old.
  */
 async function receive(
   rematch: GameOverSnapshot['rematch'] = { me: null, opponent: null },
   opponent: Partial<PlayerView> = {},
+  isRematchOffered = true,
 ): Promise<void> {
-  const snapshot = gameOverSnapshot(ROOM_ID, { rematch });
+  const snapshot = gameOverSnapshot(ROOM_ID, { rematch, isRematchOffered });
   socket.fire(SERVER_EVENTS.STATE, {
     ...snapshot,
     opponent: snapshot.opponent === null ? null : { ...snapshot.opponent, ...opponent },
@@ -236,6 +239,36 @@ describe('RematchControls (#36, ADR-0126)', () => {
 
     await receive({ me: null, opponent: REMATCH_CHOICES.CHANGE_RULES });
     expect(view().querySelector('[role="alert"]')?.textContent.trim()).toBe('');
+  });
+
+  describe('in a room that offers no rematch (#141, ADR-0142)', () => {
+    beforeEach(async () => {
+      await receive({ me: null, opponent: null }, {}, false);
+    });
+
+    it('shows no toggles and no choices, says why in hours of MAX_ROOM_AGE_MS, and keeps the leave link', () => {
+      expect(view().querySelectorAll('button')).toHaveLength(0);
+      expect(view().querySelector('[role="group"]')).toBeNull();
+      expect(view().querySelector('.state')).toBeNull();
+      expect(view().textContent).not.toContain(TEXT.changeWins);
+      expect(view().textContent).not.toContain(TEXT.mine(null));
+      expect(view().querySelector('.not-offered')?.textContent.trim()).toBe(
+        TEXT.notOffered(MAX_ROOM_AGE_MS / 3_600_000),
+      );
+      expect(view().querySelector('.not-offered')?.textContent.trim()).toBe(
+        'This room has been open for 3 hours, so it offers no rematch. Leave it and create a new room to play again.',
+      );
+      const leave = view().querySelector('a');
+      expect(leave?.textContent.trim()).toBe(TEXT.leave);
+      expect(leave?.getAttribute('href')).toBe('/');
+    });
+
+    it('brings the toggles back for a snapshot that offers a rematch', async () => {
+      await receive();
+
+      expect(pressed()).toEqual(['false', 'false']);
+      expect(view().querySelector('.not-offered')).toBeNull();
+    });
   });
 
   it('marks "Leave room" as under way while LEAVE_ROOM waits for its ack', async () => {

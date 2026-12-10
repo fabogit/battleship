@@ -44,7 +44,8 @@ export type RematchChosen = RematchChoiceKept | RematchLeft;
  * @param choice The choice, as the guard returned it.
  * @param now Current time in epoch ms; a placement the rematch starts counts its deadline from it.
  * @returns The room after the choice, with whether the seat was freed, or `WRONG_PHASE` outside `GAME_OVER`, `LEAVE`
- * included: a choice that arrives after the rematch resolved, or after the other player left, never frees a seat.
+ * included: a choice that arrives after the rematch resolved, or after the other player left, never frees a seat. A
+ * choice to play again is `NOT_ALLOWED` in a room that offers no rematch, past `MAX_ROOM_AGE_MS` (ADR-0142).
  */
 export function chooseRematch(
   state: RoomState,
@@ -57,6 +58,9 @@ export function chooseRematch(
   }
   if (choice === REMATCH_CHOICES.LEAVE) {
     return { ok: true, hasLeft: true, state: leaveGameOver(state, seat) };
+  }
+  if (!state.isRematchOffered) {
+    return { ok: false, error: ERROR_CODES.NOT_ALLOWED };
   }
   return { ok: true, hasLeft: false, state: recordRematchChoice(state, seat, choice, now) };
 }

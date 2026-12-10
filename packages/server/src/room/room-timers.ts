@@ -13,6 +13,11 @@ export const ROOM_TIMER_KINDS = {
   /** Removes a room `GAME_OVER_TTL_MS` after its match ended (docs/server.md#room-lifecycle). */
   GAME_OVER: 'GAME_OVER',
   /**
+   * Ends a match with `TIME_LIMIT` at its `matchEndsAt`, `MAX_MATCH_MS` after it started; it runs through a pause
+   * (docs/server.md#room-lifecycle, ADR-0141).
+   */
+  MATCH: 'MATCH',
+  /**
    * Ends placement and starts the match: at the end of the start countdown while both fleets are confirmed, at the
    * deadline otherwise, where unconfirmed fleets are completed first (docs/server.md#placement, ADR-0090).
    */
@@ -23,6 +28,11 @@ export const ROOM_TIMER_KINDS = {
    * ADR-0102).
    */
   RULES_NEGOTIATION: 'RULES_NEGOTIATION',
+  /**
+   * Removes a room that is waiting for an opponent when it reaches `MAX_ROOM_AGE_MS` after its creation, so that it
+   * starts no new match (docs/server.md#room-lifecycle, ADR-0142).
+   */
+  ROOM_AGE: 'ROOM_AGE',
   /**
    * Runs the turn timer of a match (docs/server.md#turns, ADR-0099): at the end of the dice animation, to send the
    * `STATE` that starts the first turn's timer (ADR-0093), then at the end of every turn while the match runs, where the

@@ -1,11 +1,11 @@
-import { GAME_OVER_TTL_MS, NEGOTIATION_TTL_MS, WAITING_TTL_MS } from '@battleship/core';
+import { NEGOTIATION_TTL_MS } from '@battleship/core';
 
 import { HOME_TEXT } from '../../client/src/app/features/home/home.text';
 import { ROOM_TEXT } from '../../client/src/app/features/room/room.text';
 import { RULES_TEXT } from '../../client/src/app/features/rules/rules.text';
 import { wholeMinutes } from '../../client/src/app/shared/countdown';
 import { test, expect } from '../src/fixtures.ts';
-import { createRoom, joinRoom, mainHeading } from '../src/flows.ts';
+import { CLOSED_ROOM_TIMES, createRoom, joinRoom, mainHeading } from '../src/flows.ts';
 
 test('two players who never both confirm the rules lose the room after NEGOTIATION_TTL_MS', async ({
   openPlayer,
@@ -28,11 +28,7 @@ test('two players who never both confirm the rules lose the room after NEGOTIATI
   await skipServerClock(NEGOTIATION_TTL_MS);
 
   // The server says so (`ROOM_CLOSED`) to both: the rules screen gives way to the closed room.
-  const reason = ROOM_TEXT.closedReasons.NEGOTIATION_TTL(
-    wholeMinutes(WAITING_TTL_MS),
-    wholeMinutes(GAME_OVER_TTL_MS),
-    minutes,
-  );
+  const reason = ROOM_TEXT.closedReasons.NEGOTIATION_TTL(CLOSED_ROOM_TIMES);
   for (const { page } of [ada, grace]) {
     await expect(mainHeading(page)).toHaveText(ROOM_TEXT.closedHeading);
     await expect(page.getByText(reason)).toBeVisible();

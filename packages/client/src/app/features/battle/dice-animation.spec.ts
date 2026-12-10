@@ -32,11 +32,15 @@ let dice: DiceAnimation;
 
 /**
  * Starts a match as the server does: `DICE_ROLLED`, then the `STATE` with the dice animation's `null` turn time.
+ * The match's own countdown is over (`matchRemainingMs: 0`), so the specs that count timers see the animation's alone.
  * @param roll The roll.
  */
 function startMatch(roll: DiceRolledPayload): void {
   socket.fire(SERVER_EVENTS.DICE_ROLLED, roll);
-  socket.fire(SERVER_EVENTS.STATE, battleSnapshot(ROOM_ID, { currentTurn: roll.starter, turnRemainingMs: null }));
+  socket.fire(
+    SERVER_EVENTS.STATE,
+    battleSnapshot(ROOM_ID, { currentTurn: roll.starter, turnRemainingMs: null, matchRemainingMs: 0 }),
+  );
   TestBed.tick();
 }
 

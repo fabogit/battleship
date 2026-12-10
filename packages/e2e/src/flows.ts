@@ -5,9 +5,13 @@ import {
   BOARD_SIZE,
   DEFAULT_RULES,
   DICE_ANIMATION_MS,
+  GAME_OVER_TTL_MS,
+  MAX_ROOM_AGE_MS,
+  NEGOTIATION_TTL_MS,
   ORIENTATIONS,
   SHIP_TYPES,
   START_COUNTDOWN_MS,
+  WAITING_TTL_MS,
   type ShipType,
   type TimeoutAction,
 } from '@battleship/core';
@@ -17,11 +21,13 @@ import { BATTLE_TEXT } from '../../client/src/app/features/battle/battle.text';
 import { HOME_TEXT } from '../../client/src/app/features/home/home.text';
 import { LOBBY_TEXT } from '../../client/src/app/features/lobby/lobby.text';
 import { PLACEMENT_TEXT } from '../../client/src/app/features/placement/placement.text';
-import { ROOM_TEXT } from '../../client/src/app/features/room/room.text';
+import { ROOM_TEXT, type ClosedRoomTimes } from '../../client/src/app/features/room/room.text';
 import { RULES_TEXT } from '../../client/src/app/features/rules/rules.text';
 import { BOARD_GRID_TEXT } from '../../client/src/app/shared/board-grid/board-grid.text';
 import { formatCoordinate } from '../../client/src/app/shared/board-grid/coordinates';
+import { wholeHours, wholeMinutes } from '../../client/src/app/shared/countdown';
 import { NICKNAME_FORM_TEXT } from '../../client/src/app/shared/nickname-form/nickname-form.text';
+import type { MatchResult } from '../../client/src/app/core/game-state';
 import { expect, type JourneyFixtures, type Player } from './fixtures.ts';
 
 /** Every cell name of the board, row by row: `A1` … `J10`. */
@@ -409,3 +415,20 @@ export function turnHeadings(opponent: Player): RegExp {
 export function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+/**
+ * The result a game-over sentence needs for a match that did not end on the time limit, where the hits are not worded.
+ * @param hasWon Whether the player reading it won.
+ * @returns The result, with no draw and no hits.
+ */
+export function wonOrLost(hasWon: boolean): MatchResult {
+  return { hasWon, isDraw: false, myHits: 0, opponentHits: 0 };
+}
+
+/** The room timings a closed room's sentence is worded with, as the room page passes them (ADR-0142). */
+export const CLOSED_ROOM_TIMES: ClosedRoomTimes = {
+  waitingMinutes: wholeMinutes(WAITING_TTL_MS),
+  gameOverMinutes: wholeMinutes(GAME_OVER_TTL_MS),
+  negotiationMinutes: wholeMinutes(NEGOTIATION_TTL_MS),
+  maxRoomAgeHours: wholeHours(MAX_ROOM_AGE_MS),
+};

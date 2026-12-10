@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import {
   CLIENT_EVENTS,
   GAME_OVER_TTL_MS,
+  MAX_ROOM_AGE_MS,
   REMATCH_CHOICES,
   type ErrorCode,
   type RecordedRematchChoice,
@@ -11,7 +12,7 @@ import {
 import { GameSocketService, type TransportError } from '../../core/game-socket';
 import { GameStateService } from '../../core/game-state';
 import { RoomEntryService } from '../../core/room-entry';
-import { wholeMinutes } from '../../shared/countdown';
+import { wholeHours, wholeMinutes } from '../../shared/countdown';
 import { BATTLE_TEXT, rematchErrorMessage } from './battle.text';
 
 /** Why `REMATCH_CHOICE` failed: the server's refusal, or no reply at all (ADR-0035). */
@@ -21,8 +22,9 @@ export type RematchCommandError = ErrorCode | TransportError;
  * The game-over controls (docs/client.md#board--interaction, ADR-0126): "Play again" and "Change rules", toggles that
  * send `REMATCH_CHOICE` and show the choice the snapshot holds, both players' choices in words, and "Leave room", a link
  * home that the room page's leave guard turns into `LEAVE_ROOM`. The choice lives in the snapshot, not in
- * `BattleStore`: the server keeps it, and a reload shows it again. The controls stay the same elements whatever is
- * chosen, so focus stays on the toggle the player pressed.
+ * `BattleStore`: the server keeps it, and a reload shows it again. A match that ended in a room older than
+ * `MAX_ROOM_AGE_MS` offers no rematch (ADR-0142): the toggles and choices give way to a sentence, and only the link
+ * home stays. The controls stay the same elements whatever is chosen, so focus stays on the toggle the player pressed.
  */
 @Component({
   selector: 'app-rematch-controls',
@@ -44,6 +46,8 @@ export class RematchControls {
   protected readonly choices = REMATCH_CHOICES;
   /** How long the room waits for a rematch, in minutes. */
   protected readonly expiryMinutes = wholeMinutes(GAME_OVER_TTL_MS);
+  /** How old a room may be for its match to offer a rematch, in hours (ADR-0142). */
+  protected readonly maxRoomAgeHours = wholeHours(MAX_ROOM_AGE_MS);
   /** Whether `LEAVE_ROOM` waits for its ack, after "Leave room", Back or any other way off the page. */
   protected readonly isLeaving = this.roomEntry.isLeaving;
 
@@ -51,6 +55,12 @@ export class RematchControls {
   private readonly rematch = computed(
     () => this.gameState.snapshot()?.gameOver?.rematch ?? { me: null, opponent: null },
   );
+
+  /**
+   * Whether the match offers a rematch: `false` when the room was `MAX_ROOM_AGE_MS` old when it ended, which leaves only
+   * "Leave room" (ADR-0142). Read from the snapshot; `true` without one.
+   */
+  protected readonly isRematchOffered = computed(() => this.gameState.snapshot()?.gameOver?.isRematchOffered ?? true);
 
   /** The opponent's nickname. */
   protected readonly nickname = computed(() => this.gameState.snapshot()?.opponent?.nickname ?? '');

@@ -120,16 +120,17 @@ export function nextForfeit(state: RoomState): PendingForfeit | null {
  * before the match the seat is freed; during it the opponent wins with `DISCONNECT_FORFEIT`, connected or not.
  * @param state The room, in a phase where `forfeitDeadline` is set for the seat.
  * @param seat The seat whose clock ran out.
+ * @param now Current time in epoch ms, for whether a match it ends still offers a rematch (ADR-0142).
  * @returns The room after the forfeit, or `null` when nobody is left in it and it closes.
  */
-export function forfeitSeat(state: RoomState, seat: Seat): RoomState | null {
+export function forfeitSeat(state: RoomState, seat: Seat, now: number): RoomState | null {
   switch (state.phase) {
     case ROOM_PHASES.WAITING_FOR_OPPONENT:
     case ROOM_PHASES.RULES_NEGOTIATION:
     case ROOM_PHASES.PLACEMENT:
       return freeSeat(state, seat);
     case ROOM_PHASES.IN_PROGRESS:
-      return endMatch(state, state.battle, otherSeat(seat), GAME_OVER_REASONS.DISCONNECT_FORFEIT);
+      return endMatch(state, state.battle, otherSeat(seat), GAME_OVER_REASONS.DISCONNECT_FORFEIT, now);
     case ROOM_PHASES.GAME_OVER:
       return state;
   }
@@ -141,17 +142,18 @@ export function forfeitSeat(state: RoomState, seat: Seat): RoomState | null {
  * game over it is the `LEAVE` rematch choice, which frees the seat at once (ADR-0123).
  * @param state The sender's room.
  * @param seat The sender's seat.
+ * @param now Current time in epoch ms, for whether a match a surrender ends still offers a rematch (ADR-0142).
  * @returns The waiting room after the seat was freed, `null` when the room closes, or the room in `GAME_OVER` after a
  * surrender.
  */
-export function leaveRoom(state: RoomState, seat: Seat): LeftRoom {
+export function leaveRoom(state: RoomState, seat: Seat, now: number): LeftRoom {
   switch (state.phase) {
     case ROOM_PHASES.WAITING_FOR_OPPONENT:
     case ROOM_PHASES.RULES_NEGOTIATION:
     case ROOM_PHASES.PLACEMENT:
       return { ok: true, state: freeSeat(state, seat) };
     case ROOM_PHASES.IN_PROGRESS:
-      return { ok: true, state: surrender(state, seat) };
+      return { ok: true, state: surrender(state, seat, now) };
     case ROOM_PHASES.GAME_OVER:
       return { ok: true, state: leaveGameOver(state, seat) };
   }
@@ -199,5 +201,6 @@ function waitingFor(state: RoomState, seat: Seat, remaining: RoomPlayer): Waitin
     rulesVersion: state.rulesVersion,
     players: seat === SEATS.P2 ? { P1: remaining, P2: null } : { P1: null, P2: remaining },
     disconnectedAt: { ...state.disconnectedAt, [seat]: null },
+    createdAt: state.createdAt,
   };
 }

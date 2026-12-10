@@ -350,8 +350,8 @@ describe('the negotiation TTL', () => {
     await drop(p2, roomId, SEATS.P2);
     clock.advance(DISCONNECT_FORFEIT_MS);
     expect(rooms.get(roomId)?.phase).toBe(ROOM_PHASES.WAITING_FOR_OPPONENT);
-    // Only the waiting TTL is pending.
-    expect(clock.pendingCount).toBe(1);
+    // Only the waiting TTL and the room's age (ADR-0142) are pending.
+    expect(clock.pendingCount).toBe(2);
 
     // Carol joins just before the first negotiation would have run out.
     clock.advance(NEGOTIATION_TTL_MS - DISCONNECT_FORFEIT_MS - 1);

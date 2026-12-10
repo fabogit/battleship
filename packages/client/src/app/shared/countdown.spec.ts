@@ -1,7 +1,15 @@
-import { PLACEMENT_TIME_LIMIT_MS } from '@battleship/core';
+import { MAX_ROOM_AGE_MS, PLACEMENT_TIME_LIMIT_MS } from '@battleship/core';
 import { describe, expect, it } from 'vitest';
 
-import { formatCountdown, isLowTime, remainingSeconds, wholeMinutes } from './countdown';
+import {
+  MATCH_ENDING_WARNING_MS,
+  formatCountdown,
+  isLowTime,
+  remainingMinutes,
+  remainingSeconds,
+  wholeHours,
+  wholeMinutes,
+} from './countdown';
 
 describe('remainingSeconds', () => {
   it('rounds up, so zero shows only once the time is over', () => {
@@ -30,6 +38,26 @@ describe('wholeMinutes', () => {
     expect(wholeMinutes(119_999)).toBe(1);
     expect(wholeMinutes(59_999)).toBe(0);
     expect(wholeMinutes(0)).toBe(0);
+  });
+});
+
+describe('wholeHours', () => {
+  it('counts the whole hours in a duration, rounded down', () => {
+    expect(wholeHours(MAX_ROOM_AGE_MS)).toBe(3);
+    expect(wholeHours(3_600_000)).toBe(1);
+    expect(wholeHours(3_599_999)).toBe(0);
+  });
+});
+
+describe('remainingMinutes', () => {
+  it('rounds up, so it reads 1 until the last second, and never goes below zero', () => {
+    expect(remainingMinutes(MATCH_ENDING_WARNING_MS)).toBe(10);
+    expect(remainingMinutes(MATCH_ENDING_WARNING_MS - 1)).toBe(10);
+    expect(remainingMinutes(540_000)).toBe(9);
+    expect(remainingMinutes(60_000)).toBe(1);
+    expect(remainingMinutes(1)).toBe(1);
+    expect(remainingMinutes(0)).toBe(0);
+    expect(remainingMinutes(-1)).toBe(0);
   });
 });
 

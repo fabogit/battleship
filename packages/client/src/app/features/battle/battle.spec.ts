@@ -30,10 +30,12 @@ import {
   battleSnapshot,
   fromSeat,
   gameOverSnapshot,
+  matchResult,
   provideFakeGameSocket,
 } from '../../../testing/fake-game-socket';
 import { TRANSPORT_ERRORS } from '../../core/game-socket';
 import { COUNTDOWN_TICK_MS, GameStateService } from '../../core/game-state';
+import { MATCH_ENDING_WARNING_MS } from '../../shared/countdown';
 import { CELL_STATES } from '../../shared/board-grid/board-cells';
 import { PREFERS_REDUCED_MOTION } from '../../shared/reduced-motion';
 import { BATTLE_BOARDS, Battle, SHOT_HOLD_MS } from './battle';
@@ -689,7 +691,7 @@ describe('Battle', () => {
       });
 
       expect(text('h1')).toBe(BATTLE_TEXT.wonHeading);
-      expect(text('.status [aria-live]')).toBe(BATTLE_TEXT.reasons.FLEET_DESTROYED('Grace', true));
+      expect(text('.status [aria-live]')).toBe(BATTLE_TEXT.reasons.FLEET_DESTROYED('Grace', matchResult()));
       expect(view().textContent).toContain(BATTLE_TEXT.revealed('Grace'));
       expect(shownBoard()).toBe(BATTLE_BOARDS.ENEMY_WATERS);
       expect(enemyCell('E1').getAttribute('aria-label')).toBe('E1, hit');
@@ -745,7 +747,7 @@ describe('Battle', () => {
       await fixture.whenStable();
 
       expect(text('h1')).toBe(BATTLE_TEXT.wonHeading);
-      expect(text('.status [aria-live]')).toBe(BATTLE_TEXT.reasons.FLEET_DESTROYED('Grace', true));
+      expect(text('.status [aria-live]')).toBe(BATTLE_TEXT.reasons.FLEET_DESTROYED('Grace', matchResult()));
       expect(text('.feedback')).toBe(BATTLE_TEXT.myShot('E1', SHOT_OUTCOMES.HIT, null, 'Grace'));
       expect(enemyCell('E1').getAttribute('aria-label')).toBe('E1, hit');
       expect(enemyCell('J10').getAttribute('aria-label')).toBe('J10, miss');
@@ -760,10 +762,62 @@ describe('Battle', () => {
     it('tells the loser and a match without a winner apart', async () => {
       await receiveGameOver({ winner: SEATS.P2 });
       expect(text('h1')).toBe(BATTLE_TEXT.lostHeading);
-      expect(text('.status [aria-live]')).toBe(BATTLE_TEXT.reasons.FLEET_DESTROYED('Grace', false));
+      expect(text('.status [aria-live]')).toBe(
+        BATTLE_TEXT.reasons.FLEET_DESTROYED('Grace', matchResult({ hasWon: false })),
+      );
 
       await receiveGameOver({ winner: null, reason: GAME_OVER_REASONS.ABANDONED });
       expect(text('h1')).toBe(BATTLE_TEXT.abandonedHeading);
+    });
+
+    describe('when the time limit ended the match (#141, ADR-0141)', () => {
+      const MY_HITS = [
+        { coordinate: { x: 0, y: 4 }, outcome: SHOT_OUTCOMES.HIT },
+        { coordinate: { x: 1, y: 4 }, outcome: SHOT_OUTCOMES.HIT },
+        { coordinate: { x: 2, y: 4 }, outcome: SHOT_OUTCOMES.HIT },
+      ] as const;
+      const THEIR_HITS = [
+        { coordinate: { x: 0, y: 0 }, outcome: SHOT_OUTCOMES.HIT },
+        { coordinate: { x: 1, y: 0 }, outcome: SHOT_OUTCOMES.HIT },
+      ] as const;
+
+      it('names the winner and both hit counts', async () => {
+        await receiveGameOver({
+          winner: SEATS.P1,
+          reason: GAME_OVER_REASONS.TIME_LIMIT,
+          outgoingShots: MY_HITS,
+          incomingShots: THEIR_HITS.slice(0, 1),
+        });
+
+        expect(text('h1')).toBe(BATTLE_TEXT.wonHeading);
+        expect(text('.status [aria-live]')).toBe("Time ran out, and you had more hits: 3 against Grace's 1.");
+      });
+
+      it('names the loser and both hit counts', async () => {
+        await receiveGameOver({
+          winner: SEATS.P2,
+          reason: GAME_OVER_REASONS.TIME_LIMIT,
+          outgoingShots: MY_HITS.slice(0, 1),
+          incomingShots: THEIR_HITS,
+        });
+
+        expect(text('h1')).toBe(BATTLE_TEXT.lostHeading);
+        expect(text('.status [aria-live]')).toBe('Time ran out, and Grace had more hits: 2 against your 1.');
+      });
+
+      it('heads a draw "Draw", not "Match abandoned", with the hits they share', async () => {
+        await receiveGameOver({
+          winner: null,
+          reason: GAME_OVER_REASONS.TIME_LIMIT,
+          outgoingShots: MY_HITS.slice(0, 2),
+          incomingShots: THEIR_HITS,
+        });
+
+        expect(text('h1')).toBe('Draw');
+        expect(text('h1')).toBe(BATTLE_TEXT.drawHeading);
+        expect(text('h1')).not.toBe(BATTLE_TEXT.abandonedHeading);
+        expect(text('.status [aria-live]')).toBe('Time ran out with 2 hits each.');
+      });
     });
 
     it('offers both boards when this client did not see the battle, as after a reload (#52, F16)', async () => {
@@ -1153,6 +1207,69 @@ describe('Battle', () => {
           expect(text('.status [aria-live]')).toBe(BATTLE_TEXT.diceStarter('Grace', true));
         },
       );
+    });
+
+    describe('the match ending by the time limit (#141, ADR-0141)', () => {
+      /** @returns The lines of the match-ending warning. */
+      function matchEndingLines(): string[] {
+        return Array.from(view().querySelectorAll('.match-ending p')).map((line) => line.textContent.trim());
+      }
+
+      it('shows the warning at 10:00 left and not at 10:01, in whole minutes rounded up', () => {
+        receiveNow(battleSnapshot(ROOM_ID, { matchRemainingMs: MATCH_ENDING_WARNING_MS + COUNTDOWN_TICK_MS }));
+        expect(matchEndingLines()).toEqual([]);
+
+        wait(COUNTDOWN_TICK_MS);
+        expect(matchEndingLines()).toEqual([BATTLE_TEXT.matchEnding(10)]);
+        expect(matchEndingLines()[0]).toBe('The match ends in 10 minutes: the player with more hits then wins.');
+
+        wait(3 * 60_000);
+        expect(matchEndingLines()).toEqual([BATTLE_TEXT.matchEnding(7)]);
+      });
+
+      it('says "less than a minute" under 60 s, and 1 minute at exactly 60 s', () => {
+        receiveNow(battleSnapshot(ROOM_ID, { matchRemainingMs: 60_000 }));
+        expect(matchEndingLines()).toEqual([BATTLE_TEXT.matchEnding(1)]);
+
+        receiveNow(battleSnapshot(ROOM_ID, { matchRemainingMs: 59_999 }));
+        expect(matchEndingLines()).toEqual([BATTLE_TEXT.matchEndingLastMinute]);
+      });
+
+      it('announces it politely in a live region that is there before the warning, like the AFK warnings', () => {
+        receiveNow(battleSnapshot(ROOM_ID));
+        const region = view().querySelector('.match-ending');
+        expect(region?.getAttribute('aria-live')).toBe('polite');
+        expect(region?.textContent.trim()).toBe('');
+
+        receiveNow(battleSnapshot(ROOM_ID, { matchRemainingMs: 300_000 }));
+        expect(view().querySelector('.match-ending')).toBe(region);
+        expect(region?.textContent.trim()).toBe(BATTLE_TEXT.matchEnding(5));
+      });
+
+      it('keeps counting down while the match is paused, so the warning appears with the turn held still', () => {
+        receiveNow(
+          battleSnapshot(ROOM_ID, {
+            turnRemainingMs: 8_000,
+            isPaused: true,
+            matchRemainingMs: MATCH_ENDING_WARNING_MS + 2_000,
+          }),
+        );
+        expect(matchEndingLines()).toEqual([]);
+
+        wait(2_000);
+
+        expect(timer()?.textContent).toBe(BATTLE_TEXT.timePaused('0:08'));
+        expect(matchEndingLines()).toEqual([BATTLE_TEXT.matchEnding(10)]);
+      });
+
+      it('is gone at game over', () => {
+        receiveNow(battleSnapshot(ROOM_ID, { matchRemainingMs: 30_000 }));
+        expect(matchEndingLines()).toHaveLength(1);
+
+        receiveNow(gameOverSnapshot(ROOM_ID, { reason: GAME_OVER_REASONS.TIME_LIMIT }));
+
+        expect(matchEndingLines()).toEqual([]);
+      });
     });
 
     describe('turns run out in a row (ADR-0109)', () => {

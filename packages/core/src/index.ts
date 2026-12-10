@@ -4,6 +4,8 @@ export {
   DISCONNECT_FORFEIT_MS,
   GAME_OVER_TTL_MS,
   MAX_CONSECUTIVE_AFK_TURNS,
+  MAX_MATCH_MS,
+  MAX_ROOM_AGE_MS,
   MAX_ROOMS,
   NEGOTIATION_TTL_MS,
   NICKNAME_MAX_LENGTH,
@@ -20,6 +22,7 @@ export { CELL_COUNT, toCellIndex, toCoordinate } from './grid.js';
 export { createPlayerSecret, generateRoomId } from './identifiers.js';
 export {
   autoShotTargets,
+  countHits,
   countSurvivingShips,
   otherSeat,
   randomTargets,

@@ -6,6 +6,7 @@ import {
   DEFAULT_RULES,
   ORIENTATIONS,
   autoShotTargets,
+  countHits,
   countSurvivingShips,
   otherSeat,
   randomTargets,
@@ -201,6 +202,22 @@ describe('shotsAllowed', () => {
       expect(shotsAllowed(before, SALVO)).toBe(4);
       expect(before).toEqual(battle([hit(0, 0)], sinkingShooterShips(1)));
     });
+  });
+});
+
+describe('countHits (ADR-0141)', () => {
+  it('counts no hit on a board nobody shot at', () => {
+    expect(countHits({ ships: TARGET_FLEET, shots: [] })).toBe(0);
+  });
+
+  it('counts every cell of the fleet a shot landed on, sunk ships included', () => {
+    expect(countHits({ ships: TARGET_FLEET, shots: ALL_BUT_ONE_HIT })).toBe(16);
+    expect(countHits({ ships: TARGET_FLEET, shots: [...ALL_BUT_ONE_HIT, hit(1, 8)] })).toBe(17);
+  });
+
+  it('ignores misses, and reads the coordinates rather than the stored outcomes', () => {
+    expect(countHits({ ships: TARGET_FLEET, shots: [miss(9, 9), hit(9, 8)] })).toBe(0);
+    expect(countHits({ ships: TARGET_FLEET, shots: [miss(0, 0)] })).toBe(1);
   });
 });
 

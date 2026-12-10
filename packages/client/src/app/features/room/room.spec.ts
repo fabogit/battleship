@@ -24,6 +24,7 @@ import {
   battleSnapshot,
   fromSeat,
   gameOverSnapshot,
+  matchResult,
   negotiationSnapshot,
   placementSnapshot,
   provideFakeGameSocket,
@@ -42,12 +43,19 @@ import { PLACEMENT_TEXT } from '../placement/placement.text';
 import { PRESENCE_TEXT } from '../presence/presence.text';
 import { RULES_TEXT } from '../rules/rules.text';
 import { ROOM_VIEWS } from './room';
-import { ROOM_TEXT } from './room.text';
+import { ROOM_TEXT, type ClosedRoomTimes } from './room.text';
 import { createRoomId, createPlayerSecret } from '../../../testing/session-fixtures';
 
 const ROOM_ID = createRoomId(0);
 const NEXT_ROOM_ID = createRoomId(1);
 const PLAYER_SECRET = createPlayerSecret();
+/** The durations the closed-room texts word, as the timing constants give them. */
+const CLOSED_TIMES: ClosedRoomTimes = {
+  waitingMinutes: 10,
+  gameOverMinutes: 2,
+  negotiationMinutes: 10,
+  maxRoomAgeHours: 3,
+};
 
 /**
  * The room right after the joiner took the seat, seen by the joiner: the server opens rules negotiation
@@ -319,7 +327,7 @@ describe('Room', () => {
       await receive(gameOverSnapshot(ROOM_ID));
 
       expect(heading()).toBe(BATTLE_TEXT.wonHeading);
-      expect(page().textContent).toContain(BATTLE_TEXT.reasons.FLEET_DESTROYED('Grace', true));
+      expect(page().textContent).toContain(BATTLE_TEXT.reasons.FLEET_DESTROYED('Grace', matchResult()));
     });
   });
 
@@ -406,7 +414,7 @@ describe('Room', () => {
       await close(ROOM_ID, ROOM_CLOSED_REASONS.WAITING_TTL);
 
       expect(heading()).toBe(ROOM_TEXT.closedHeading);
-      expect(page().textContent).toContain(ROOM_TEXT.closedReasons.WAITING_TTL(10, 2, 10));
+      expect(page().textContent).toContain(ROOM_TEXT.closedReasons.WAITING_TTL(CLOSED_TIMES));
       expect(page().querySelector('input#room-link')).toBeNull();
       expect(page().querySelector('app-presence')).toBeNull();
       expect(page().querySelector('a')?.getAttribute('href')).toBe('/');
@@ -419,7 +427,7 @@ describe('Room', () => {
       await close(ROOM_ID, ROOM_CLOSED_REASONS.NEGOTIATION_TTL);
 
       expect(heading()).toBe(ROOM_TEXT.closedHeading);
-      expect(page().textContent).toContain(ROOM_TEXT.closedReasons.NEGOTIATION_TTL(10, 2, 10));
+      expect(page().textContent).toContain(ROOM_TEXT.closedReasons.NEGOTIATION_TTL(CLOSED_TIMES));
       expect(page().textContent).toContain('within 10 minutes');
       expect(page().querySelector('fieldset')).toBeNull();
       expect(page().querySelector('app-presence')).toBeNull();
@@ -433,8 +441,23 @@ describe('Room', () => {
       await close(ROOM_ID, ROOM_CLOSED_REASONS.GAME_OVER_TTL);
 
       expect(heading()).toBe(ROOM_TEXT.closedHeading);
-      expect(page().textContent).toContain(ROOM_TEXT.closedReasons.GAME_OVER_TTL(10, 2, 10));
+      expect(page().textContent).toContain(ROOM_TEXT.closedReasons.GAME_OVER_TTL(CLOSED_TIMES));
       expect(page().querySelector('[role="grid"]')).toBeNull();
+    });
+
+    it('says the room was open for 3 hours when the room age closes it, with a way to create a new room (#133)', async () => {
+      await receive(waitingSnapshot(ROOM_ID));
+
+      await close(ROOM_ID, ROOM_CLOSED_REASONS.ROOM_AGE);
+
+      expect(heading()).toBe(ROOM_TEXT.closedHeading);
+      expect(page().textContent).toContain(ROOM_TEXT.closedReasons.ROOM_AGE(CLOSED_TIMES));
+      expect(page().textContent).toContain(
+        'This room had been open for 3 hours, the longest a room stays open. Create a new room to play again.',
+      );
+      expect(page().querySelector('input#room-link')).toBeNull();
+      expect(page().querySelector('a')?.getAttribute('href')).toBe('/');
+      expect(page().querySelector('a')?.textContent.trim()).toBe(ROOM_TEXT.createOwn);
     });
 
     it('says the match was lost when a server error closes the room mid-match (#123)', async () => {
@@ -443,7 +466,7 @@ describe('Room', () => {
       await close(ROOM_ID, ROOM_CLOSED_REASONS.SERVER_ERROR);
 
       expect(heading()).toBe(ROOM_TEXT.closedHeading);
-      expect(page().textContent).toContain(ROOM_TEXT.closedReasons.SERVER_ERROR(10, 2, 10));
+      expect(page().textContent).toContain(ROOM_TEXT.closedReasons.SERVER_ERROR(CLOSED_TIMES));
       expect(page().textContent).toContain('the match was lost');
       expect(page().querySelector('[role="grid"]')).toBeNull();
       expect(page().querySelector('app-presence')).toBeNull();
@@ -1080,7 +1103,10 @@ describe('Room', () => {
       expect(heading()).toBe(LOBBY_TEXT.heading);
       expect(page().textContent).toContain(PRESENCE_TEXT.departed('Grace'));
       expect(page().querySelector('.last-match')?.textContent.trim()).toBe(
-        LOBBY_TEXT.lastMatch(true, false, BATTLE_TEXT.reasons.SURRENDER('Grace', true)),
+        LOBBY_TEXT.lastMatch(
+          { ...matchResult(), reason: GAME_OVER_REASONS.SURRENDER },
+          BATTLE_TEXT.reasons.SURRENDER('Grace', matchResult()),
+        ),
       );
       await vi.waitFor(() => {
         expect(document.activeElement?.textContent.trim()).toBe(LOBBY_TEXT.heading);
@@ -1098,8 +1124,25 @@ describe('Room', () => {
       socket.fire(SERVER_EVENTS.STATE, waitingSnapshot(ROOM_ID));
       await harness.fixture.whenStable();
 
-      expect(page().querySelector('.last-match')?.textContent).toContain(BATTLE_TEXT.reasons.SURRENDER('Grace', true));
+      expect(page().querySelector('.last-match')?.textContent).toContain(
+        BATTLE_TEXT.reasons.SURRENDER('Grace', matchResult()),
+      );
       expect(page().querySelector('.last-match')?.textContent).toContain('You won');
+    });
+
+    it('words a match the time limit drew as a draw, not as abandoned, on the waiting screen (#133)', async () => {
+      TestBed.inject(GameStateService).clear();
+      await receive(battleSnapshot(ROOM_ID));
+      socket.fire(
+        SERVER_EVENTS.STATE,
+        gameOverSnapshot(ROOM_ID, { winner: null, reason: GAME_OVER_REASONS.TIME_LIMIT }),
+      );
+      socket.fire(SERVER_EVENTS.STATE, waitingSnapshot(ROOM_ID));
+      await harness.fixture.whenStable();
+
+      expect(page().querySelector('.last-match')?.textContent.trim()).toBe(
+        'The last match was a draw. Time ran out with 0 hits each.',
+      );
     });
 
     it('drops the result once someone takes the free seat', async () => {

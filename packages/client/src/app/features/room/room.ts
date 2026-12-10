@@ -18,6 +18,7 @@ import {
   DISCONNECT_FORFEIT_MS,
   ERROR_CODES,
   GAME_OVER_TTL_MS,
+  MAX_ROOM_AGE_MS,
   NEGOTIATION_TTL_MS,
   ROOM_PHASES,
   WAITING_TTL_MS,
@@ -30,7 +31,7 @@ import { RoomEntryService, type RoomEntryError } from '../../core/room-entry';
 import { roomEntryErrorMessage } from '../../core/room-entry.text';
 import { ServerWakeService } from '../../core/server-wake';
 import { SessionStore } from '../../core/session-store';
-import { wholeMinutes } from '../../shared/countdown';
+import { wholeHours, wholeMinutes } from '../../shared/countdown';
 import { NicknameForm } from '../../shared/nickname-form/nickname-form';
 import { Battle } from '../battle/battle';
 import { Lobby } from '../lobby/lobby';
@@ -240,11 +241,12 @@ export class Room {
     const reason = this.sessions.closure(this.roomId());
     return reason === null
       ? ''
-      : this.text.closedReasons[reason](
-          wholeMinutes(WAITING_TTL_MS),
-          wholeMinutes(GAME_OVER_TTL_MS),
-          wholeMinutes(NEGOTIATION_TTL_MS),
-        );
+      : this.text.closedReasons[reason]({
+          waitingMinutes: wholeMinutes(WAITING_TTL_MS),
+          gameOverMinutes: wholeMinutes(GAME_OVER_TTL_MS),
+          negotiationMinutes: wholeMinutes(NEGOTIATION_TTL_MS),
+          maxRoomAgeHours: wholeHours(MAX_ROOM_AGE_MS),
+        });
   });
 
   /** Whether the refused room may still wait for a player, so the page offers the join form again. */

@@ -131,6 +131,8 @@ function toBattleSnapshot(state: BattleRoom, seat: Seat, now: number): BattleSna
     turnRemainingMs: turnRemaining(state, now),
     isPaused: state.isPaused,
     afkCount: { me: state.afkCount[seat], opponent: state.afkCount[opponentSeat] },
+    // The match clock runs through a pause, unlike the turn's (ADR-0141).
+    matchRemainingMs: Math.max(0, state.matchEndsAt - now),
   };
 }
 
@@ -166,5 +168,6 @@ function toGameOverSnapshot(state: GameOverRoom, seat: Seat): GameOverSnapshot {
     outgoingShots: boards[opponentSeat].shots,
     opponentShips: boards[opponentSeat].ships,
     rematch: { me: state.rematch[seat], opponent: state.rematch[opponentSeat] },
+    isRematchOffered: state.isRematchOffered,
   };
 }

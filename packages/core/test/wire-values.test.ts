@@ -58,6 +58,7 @@ describe('wire values', () => {
       'AFK_FORFEIT',
       'DISCONNECT_FORFEIT',
       'ABANDONED',
+      'TIME_LIMIT',
     ]);
   });
 
@@ -145,6 +146,7 @@ describe('wire values', () => {
       'NEGOTIATION_TTL',
       'GAME_OVER_TTL',
       'SERVER_ERROR',
+      'ROOM_AGE',
     ]);
   });
 });

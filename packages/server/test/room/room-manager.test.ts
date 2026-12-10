@@ -21,7 +21,7 @@ import { fleet, NOW } from './fixtures.js';
  * @returns The room's id.
  */
 function finishedRoom(rooms: RoomManager): string {
-  const created = rooms.createRoom({ nickname: 'Alice' });
+  const created = rooms.createRoom({ nickname: 'Alice' }, NOW);
   if (!created.ok) {
     expect.fail(created.error);
   }
@@ -65,7 +65,7 @@ function manager(rng: Rng = createSeededRng(1)): RoomManager {
 describe('RoomManager', () => {
   it('registers a new room with the creator seated as P1', () => {
     const rooms = manager();
-    const created = rooms.createRoom({ nickname: 'Alice' });
+    const created = rooms.createRoom({ nickname: 'Alice' }, NOW);
     if (!created.ok) {
       expect.fail(created.error);
     }
@@ -82,8 +82,8 @@ describe('RoomManager', () => {
     // Index 0 of the alphabet for the first two draws, so the second collides; index 1 from then on.
     const rng = scriptedRng([...Array<number>(16).fill(0), 1]);
     const rooms = manager(rng);
-    const first = rooms.createRoom({ nickname: 'Alice' });
-    const second = rooms.createRoom({ nickname: 'Carol' });
+    const first = rooms.createRoom({ nickname: 'Alice' }, NOW);
+    const second = rooms.createRoom({ nickname: 'Carol' }, NOW);
     expect(first).toMatchObject({ ok: true, roomId: '22222222' });
     expect(second).toMatchObject({ ok: true, roomId: '33333333' });
   });
@@ -91,15 +91,15 @@ describe('RoomManager', () => {
   it('answers SERVER_FULL once MAX_ROOMS rooms are open', () => {
     const rooms = manager();
     for (let index = 0; index < MAX_ROOMS; index++) {
-      expect(rooms.createRoom({ nickname: `Player ${String(index)}` }).ok).toBe(true);
+      expect(rooms.createRoom({ nickname: `Player ${String(index)}` }, NOW).ok).toBe(true);
     }
-    expect(rooms.createRoom({ nickname: 'Late' })).toEqual({ ok: false, error: ERROR_CODES.SERVER_FULL });
+    expect(rooms.createRoom({ nickname: 'Late' }, NOW)).toEqual({ ok: false, error: ERROR_CODES.SERVER_FULL });
     expect(rooms.size).toBe(MAX_ROOMS);
   });
 
   it('seats a joiner as P2 and stores the room in rules negotiation', () => {
     const rooms = manager();
-    const created = rooms.createRoom({ nickname: 'Alice' });
+    const created = rooms.createRoom({ nickname: 'Alice' }, NOW);
     if (!created.ok) {
       expect.fail(created.error);
     }
@@ -133,7 +133,7 @@ describe('RoomManager', () => {
 
   it('stores accepted commands and keeps the room on refused ones', () => {
     const rooms = manager();
-    const created = rooms.createRoom({ nickname: 'Alice' });
+    const created = rooms.createRoom({ nickname: 'Alice' }, NOW);
     if (!created.ok) {
       expect.fail(created.error);
     }
@@ -161,7 +161,7 @@ describe('RoomManager', () => {
 
   it('records presence changes and reports only real ones', () => {
     const rooms = manager();
-    const created = rooms.createRoom({ nickname: 'Alice' });
+    const created = rooms.createRoom({ nickname: 'Alice' }, NOW);
     if (!created.ok) {
       expect.fail(created.error);
     }
@@ -178,7 +178,7 @@ describe('RoomManager', () => {
 
   it('runs a forfeit only once it is due, and removes a room nobody is left in', () => {
     const rooms = manager();
-    const created = rooms.createRoom({ nickname: 'Alice' });
+    const created = rooms.createRoom({ nickname: 'Alice' }, NOW);
     if (!created.ok) {
       expect.fail(created.error);
     }
@@ -214,11 +214,11 @@ describe('RoomManager', () => {
   it('frees a seat on LEAVE_ROOM at game over, and removes the room once the other leaves too', () => {
     const rooms = manager();
     const roomId = finishedRoom(rooms);
-    expect(rooms.leave(roomId, SEATS.P2)).toMatchObject({
+    expect(rooms.leave(roomId, SEATS.P2, NOW)).toMatchObject({
       ok: true,
       state: { phase: ROOM_PHASES.WAITING_FOR_OPPONENT, players: { P2: null } },
     });
-    expect(rooms.leave(roomId, SEATS.P1)).toEqual({ ok: true, state: null });
+    expect(rooms.leave(roomId, SEATS.P1, NOW)).toEqual({ ok: true, state: null });
     expect(rooms.get(roomId)).toBeUndefined();
   });
 
@@ -235,21 +235,21 @@ describe('RoomManager', () => {
 
   it('frees a seat on leave, seats the next joiner there, and removes the room once empty', () => {
     const rooms = manager();
-    const created = rooms.createRoom({ nickname: 'Alice' });
+    const created = rooms.createRoom({ nickname: 'Alice' }, NOW);
     if (!created.ok) {
       expect.fail(created.error);
     }
     const { roomId } = created;
     rooms.joinRoom({ roomId, nickname: 'Bob' }, NOW);
-    expect(rooms.leave(roomId, SEATS.P1)).toMatchObject({
+    expect(rooms.leave(roomId, SEATS.P1, NOW)).toMatchObject({
       ok: true,
       state: { phase: ROOM_PHASES.WAITING_FOR_OPPONENT, players: { P1: null } },
     });
     expect(rooms.findSeat({ roomId, playerSecret: created.playerSecret })).toBeUndefined();
     expect(rooms.joinRoom({ roomId, nickname: 'Carol' }, NOW)).toMatchObject({ ok: true, seat: SEATS.P1 });
-    expect(rooms.leave(roomId, SEATS.P1)).toMatchObject({ ok: true });
-    expect(rooms.leave(roomId, SEATS.P2)).toEqual({ ok: true, state: null });
+    expect(rooms.leave(roomId, SEATS.P1, NOW)).toMatchObject({ ok: true });
+    expect(rooms.leave(roomId, SEATS.P2, NOW)).toEqual({ ok: true, state: null });
     expect(rooms.get(roomId)).toBeUndefined();
-    expect(rooms.leave(roomId, SEATS.P2)).toEqual({ ok: false, error: ERROR_CODES.ROOM_NOT_FOUND });
+    expect(rooms.leave(roomId, SEATS.P2, NOW)).toEqual({ ok: false, error: ERROR_CODES.ROOM_NOT_FOUND });
   });
 });

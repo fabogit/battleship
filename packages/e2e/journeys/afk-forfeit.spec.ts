@@ -2,7 +2,7 @@ import { DEFAULT_RULES, GAME_OVER_REASONS, MAX_CONSECUTIVE_AFK_TURNS } from '@ba
 
 import { BATTLE_TEXT } from '../../client/src/app/features/battle/battle.text';
 import { test, expect } from '../src/fixtures.ts';
-import { fire, firstShooter, mainHeading, startBattle, startTurnTimer } from '../src/flows.ts';
+import { fire, firstShooter, mainHeading, startBattle, startTurnTimer, wonOrLost } from '../src/flows.ts';
 
 /** A turn under the default rules, in ms. */
 const TURN_LIMIT_MS = DEFAULT_RULES.turnTimeLimitSeconds * 1_000;
@@ -30,10 +30,10 @@ test('a player who lets three turns in a row run out loses by AFK forfeit', asyn
 
   await expect(mainHeading(idle.page)).toHaveText(BATTLE_TEXT.lostHeading);
   await expect(
-    idle.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.AFK_FORFEIT](active.nickname, false)),
+    idle.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.AFK_FORFEIT](active.nickname, wonOrLost(false))),
   ).toBeVisible();
   await expect(mainHeading(active.page)).toHaveText(BATTLE_TEXT.wonHeading);
   await expect(
-    active.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.AFK_FORFEIT](idle.nickname, true)),
+    active.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.AFK_FORFEIT](idle.nickname, wonOrLost(true))),
   ).toBeVisible();
 });

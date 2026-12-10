@@ -5,7 +5,7 @@ import { BATTLE_TEXT } from '../../client/src/app/features/battle/battle.text';
 import { HOME_TEXT } from '../../client/src/app/features/home/home.text';
 import { LOBBY_TEXT } from '../../client/src/app/features/lobby/lobby.text';
 import { test, expect } from '../src/fixtures.ts';
-import { mainHeading, startBattle } from '../src/flows.ts';
+import { mainHeading, startBattle, wonOrLost } from '../src/flows.ts';
 
 test('"Surrender" asks first, ends the match, and keeps the player in the room', async ({
   openPlayer,
@@ -30,12 +30,16 @@ test('"Surrender" asks first, ends the match, and keeps the player in the room',
   await dialog.getByRole('button', { name: prompt.confirm }).click();
 
   await expect(mainHeading(ada.page)).toHaveText(BATTLE_TEXT.lostHeading);
-  await expect(ada.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.SURRENDER]('Grace', false))).toBeVisible();
+  await expect(
+    ada.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.SURRENDER]('Grace', wonOrLost(false))),
+  ).toBeVisible();
   await expect(mainHeading(ada.page)).toBeFocused();
   await expect(ada.page).toHaveURL(roomUrl);
   await expect(surrender).toHaveCount(0);
   await expect(mainHeading(grace.page)).toHaveText(BATTLE_TEXT.wonHeading);
-  await expect(grace.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.SURRENDER]('Ada', true))).toBeVisible();
+  await expect(
+    grace.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.SURRENDER]('Ada', wonOrLost(true))),
+  ).toBeVisible();
 });
 
 test('leaving the room during the match asks first, and confirming surrenders it', async ({
@@ -74,5 +78,7 @@ test('leaving the room during the match asks first, and confirming surrenders it
   await expect(ada.page).toHaveURL('/');
   await expect(mainHeading(ada.page)).toHaveText(HOME_TEXT.heading);
   await expect(mainHeading(grace.page)).toHaveText(LOBBY_TEXT.heading);
-  await expect(grace.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.SURRENDER]('Ada', true))).toBeVisible();
+  await expect(
+    grace.page.getByText(BATTLE_TEXT.reasons[GAME_OVER_REASONS.SURRENDER]('Ada', wonOrLost(true))),
+  ).toBeVisible();
 });
