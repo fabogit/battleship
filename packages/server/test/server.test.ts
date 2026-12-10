@@ -123,6 +123,17 @@ describe('HTTP CORS', () => {
     expect(response.headers.get('access-control-allow-origin')).toBe(origin);
   });
 
+  // Only `GET` is the page's poll: the header is not for the methods Fastify adds or the preflight.
+  it.each(['HEAD', 'OPTIONS'])('names no origin in the refusal of %s /health', async (method) => {
+    const response = await fetch(`${baseUrl}/health`, {
+      method,
+      headers: { origin: FOREIGN, 'access-control-request-method': 'GET' },
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    expect(response.headers.get('vary')).toBeNull();
+  });
+
   it('gives the refusal of /health the body every other refusal has', async () => {
     const health = await fetch(`${baseUrl}/health`, { headers: { origin: FOREIGN } });
     const other = await fetch(`${baseUrl}/nope`, { headers: { origin: FOREIGN } });

@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-10
 ---
 
-# ADR-0145: A refused origin can read the 403 of `/health`
+# ADR-0145: The /health 403 is readable to its origin
 
 `GET /health` answers a foreign `Origin` with the same `403` as before, and now adds `Access-Control-Allow-Origin: <that origin>` and `Vary: Origin` to it. Nothing else changes: the body is the fixed `{ statusCode, error, message: 'Origin not allowed' }` every refusal has, and every other route, method and the Socket.io handshake keep refusing without a CORS header. A page served from an origin missing in `ALLOWED_ORIGINS` can then tell the server's refusal from a sleeping server ([ADR-0146](0146-origin-refused-wake-state.md)). Details in [Server: Plugins](../server.md#plugins) and [Deployment: Backend (Render)](../deployment.md#backend-render) (#114).
 
