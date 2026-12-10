@@ -241,7 +241,7 @@ describe('RematchControls (#36, ADR-0126)', () => {
     expect(view().querySelector('[role="alert"]')?.textContent.trim()).toBe('');
   });
 
-  describe('in a room that offers no rematch (#141, ADR-0142)', () => {
+  describe('in a room that offers no rematch (#133, ADR-0142)', () => {
     beforeEach(async () => {
       await receive({ me: null, opponent: null }, {}, false);
     });

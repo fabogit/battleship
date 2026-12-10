@@ -256,6 +256,28 @@ export class Battle {
       : this.text.matchEnding(remainingMinutes(remainingMs));
   });
 
+  /**
+   * Which part of the match's end the warning is in (ADR-0141): its minutes, its last minute, or neither. Changes twice
+   * at most, where `matchEndingWarning` changes every minute.
+   */
+  private readonly matchEndingStage = computed<'minutes' | 'last-minute' | null>(() => {
+    const remainingMs = this.gameState.matchRemainingMs();
+    if (remainingMs === null || this.battle() === null || remainingMs > MATCH_ENDING_WARNING_MS) {
+      return null;
+    }
+    return remainingMs < MS_PER_MINUTE ? 'last-minute' : 'minutes';
+  });
+
+  /**
+   * What the warning's live region says: the warning as it read when its stage began, so a screen reader hears it when
+   * the last 10 minutes begin (or at once, after a reload inside them) and when the last minute does, not at every
+   * minute the visible line counts down. Empty outside the warning.
+   */
+  protected readonly matchEndingAnnouncement = linkedSignal<'minutes' | 'last-minute' | null, string>({
+    source: this.matchEndingStage,
+    computation: () => untracked(this.matchEndingWarning) ?? '',
+  });
+
   /** Under "Fire": the picked targets, or what to do before firing; in salvo mode after the target counter (ADR-0121). */
   protected readonly fireHint = computed(() => {
     if (this.dice.isPlaying()) {
