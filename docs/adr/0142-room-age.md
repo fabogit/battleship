@@ -21,13 +21,13 @@ A room now has an age, counted from its creation, and `MAX_ROOM_AGE_MS` (10 800 
 
 A room in negotiation, placement or battle is not cut. The age takes effect at the next game over, or when the room would wait again.
 
-**The worst case** is a rematch that resolves just before 3 hours. After it come a negotiation of up to 10 minutes (`NEGOTIATION_TTL_MS`), a placement of up to 1 minute (the start countdown inside it), a match of up to 90 minutes, and the game-over TTL of 2 minutes: 3 h + 103 min, **about 4 h 43 min**. Before this decision, it was unbounded. A room that waits again just before the age closes at the age, or at the end of the negotiation and match that a join starts.
+**The worst case** is a match that ends just before 3 hours, so it still offers a rematch, and a rematch that resolves at the end of its game-over TTL, up to 2 minutes later. After it come a negotiation of up to 10 minutes (`NEGOTIATION_TTL_MS`), a placement of up to 1 minute (the start countdown inside it), a match of up to 90 minutes, and the game-over TTL of 2 minutes: 3 h + 105 min, **about 4 h 45 min**. Before this decision, it was unbounded. A room that waits again just before the age closes at the age, or at the end of the negotiation and match that a join starts. A `JOIN_ROOM` handled at the age or later, before the `ROOM_AGE` timer has run (a busy event loop), is refused with `ROOM_NOT_FOUND`, as if the room were already gone.
 
 What an honest player meets: two friends rematching all evening see, at the first game over after 3 hours, the sentence above instead of the rematch buttons. One click home and a new link go on playing.
 
 ## Considered options
 
-- **4 hours (the first proposal), or 6 hours:** worst cases of about 6 h 13 min or 9 h 15 min with the longer match limits. 3 hours was chosen with the 90-minute match ([ADR-0141](0141-match-time-limit.md)): it still fits an evening of rematches.
+- **4 hours (the first proposal), or 6 hours:** worst cases of about 6 h 15 min or 9 h 15 min with the longer match limits. 3 hours was chosen with the 90-minute match ([ADR-0141](0141-match-time-limit.md)): it still fits an evening of rematches.
 - **The age from the last join instead of the creation:** a `LEAVE` and a `JOIN_ROOM` cost two events, so a script could reset it at will.
 - **A cap on the number of matches per room:** with scripted matches at the 90-minute limit, N matches still mean N × 90 minutes. The age bounds time directly.
 - **Closing the room at the age in any phase:** simpler, with one timer and one reason, but it cuts a match in progress, and the client drops the game-over screen on `ROOM_CLOSED`. The issue asks to stop at the next game over.
@@ -36,7 +36,7 @@ What an honest player meets: two friends rematching all evening see, at the firs
 
 ## Consequences
 
-- One room lives at most about 4 h 43 min. Fake-clock tests drive an idle rematch chain, a `LEAVE` at game over after the age, a waiting room that reaches the age, and a pre-match `LEAVE`/`JOIN_ROOM` loop to their end.
+- One room lives at most about 4 h 45 min. Fake-clock tests drive an idle rematch chain, a `LEAVE` at game over after the age, a waiting room that reaches the age, and a pre-match `LEAVE`/`JOIN_ROOM` loop to their end.
 - `ROOM_CLOSED_REASONS` gains `ROOM_AGE`, `GameOverSnapshot` gains `isRematchOffered`, and `REMATCH_CHOICE` has a new `NOT_ALLOWED` case: protocol 9 ([ADR-0143](0143-protocol-version-9.md)).
 - `ROOM_TIMER_KINDS` gains `ROOM_AGE`, which runs only while a room waits.
 - The bound is per room, not per client. A client with `MAX_ROOMS` sockets that creates its rooms again every 10 minutes still holds every place, with one socket and one event per place. That stays the cheapest way to fill the server ([Roadmap: Open risks](../roadmap.md#open-risks)).

@@ -396,4 +396,48 @@ describe('the room age (ADR-0142)', () => {
     },
     LONG_TEST_MS,
   );
+
+  it(
+    'closes the room ROOM_AGE when a seat is forfeited past the age, without a waiting STATE first',
+    async () => {
+      await start();
+      const { p1, p2, roomId } = await seatedPlayers();
+      const leaveAndJoin = async (negotiationMs: number): Promise<void> => {
+        clock.advance(negotiationMs);
+        expect(await send(p2, CLIENT_EVENTS.LEAVE_ROOM, {})).toEqual({ ok: true });
+        clock.advance(60_000);
+        expect(await send(p2, CLIENT_EVENTS.JOIN_ROOM, { roomId, nickname: 'Bob' })).toMatchObject({ ok: true });
+      };
+      // Joins every ten minutes up to 2 h 50 min, then one at 2 h 58 min: a negotiation that runs past the age.
+      for (let cycle = 0; cycle < 17; cycle++) {
+        await leaveAndJoin(9 * 60_000);
+      }
+      await leaveAndJoin(7 * 60_000);
+      expect(clock.now()).toBe(CREATED_AT + MAX_ROOM_AGE_MS - 2 * 60_000);
+
+      // Bob drops at 2 h 58 min, so his seat is forfeited at 3 h 1 min, before the negotiation TTL at 3 h 8 min.
+      await drop(p2, roomId, SEATS.P2);
+      await skipTo<PlayerStateSnapshot>(
+        p1.inbox,
+        SERVER_EVENTS.STATE,
+        (state) => state.opponent?.isConnected === false,
+      );
+      clock.advance(DISCONNECT_FORFEIT_MS - 1);
+      expect(rooms.get(roomId)?.phase).toBe(ROOM_PHASES.RULES_NEGOTIATION);
+      clock.advance(1);
+      const seen: string[] = [];
+      for (;;) {
+        const message = await p1.inbox.next();
+        if (message.event === SERVER_EVENTS.ROOM_CLOSED) {
+          expect(message.payload).toEqual({ roomId, reason: ROOM_CLOSED_REASONS.ROOM_AGE });
+          break;
+        }
+        seen.push(`${message.event} ${(message.payload as PlayerStateSnapshot).phase}`);
+      }
+      // Alice never sees the room waiting for a new opponent, which a join could have taken.
+      expect(seen).toEqual([]);
+      expect(rooms.get(roomId)).toBeUndefined();
+    },
+    LONG_TEST_MS,
+  );
 });

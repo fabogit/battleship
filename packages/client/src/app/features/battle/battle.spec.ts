@@ -770,7 +770,7 @@ describe('Battle', () => {
       expect(text('h1')).toBe(BATTLE_TEXT.abandonedHeading);
     });
 
-    describe('when the time limit ended the match (#141, ADR-0141)', () => {
+    describe('when the time limit ended the match (#133, ADR-0141)', () => {
       const MY_HITS = [
         { coordinate: { x: 0, y: 4 }, outcome: SHOT_OUTCOMES.HIT },
         { coordinate: { x: 1, y: 4 }, outcome: SHOT_OUTCOMES.HIT },
@@ -1209,7 +1209,7 @@ describe('Battle', () => {
       );
     });
 
-    describe('the match ending by the time limit (#141, ADR-0141)', () => {
+    describe('the match ending by the time limit (#133, ADR-0141)', () => {
       /** @returns The lines of the match-ending warning. */
       function matchEndingLines(): string[] {
         return Array.from(view().querySelectorAll('.match-ending p')).map((line) => line.textContent.trim());
@@ -1235,15 +1235,41 @@ describe('Battle', () => {
         expect(matchEndingLines()).toEqual([BATTLE_TEXT.matchEndingLastMinute]);
       });
 
-      it('announces it politely in a live region that is there before the warning, like the AFK warnings', () => {
-        receiveNow(battleSnapshot(ROOM_ID));
-        const region = view().querySelector('.match-ending');
-        expect(region?.getAttribute('aria-live')).toBe('polite');
-        expect(region?.textContent.trim()).toBe('');
+      /** @returns The live sentence that announces the warning, which is not shown. */
+      function announcement(): Element | null {
+        return view().querySelector('.status .visually-hidden[aria-live="polite"]');
+      }
 
-        receiveNow(battleSnapshot(ROOM_ID, { matchRemainingMs: 300_000 }));
-        expect(view().querySelector('.match-ending')).toBe(region);
-        expect(region?.textContent.trim()).toBe(BATTLE_TEXT.matchEnding(5));
+      it('announces it in a polite live region that is there before the warning, while the visible line is not live', () => {
+        receiveNow(battleSnapshot(ROOM_ID));
+        const region = announcement();
+        expect(region?.textContent.trim()).toBe('');
+        expect(view().querySelector('.match-ending')?.hasAttribute('aria-live')).toBe(false);
+
+        receiveNow(battleSnapshot(ROOM_ID, { matchRemainingMs: MATCH_ENDING_WARNING_MS }));
+        expect(announcement()).toBe(region);
+        expect(region?.textContent.trim()).toBe(BATTLE_TEXT.matchEnding(10));
+      });
+
+      it('announces the warning when the last 10 minutes begin and when the last minute does, not every minute', () => {
+        receiveNow(battleSnapshot(ROOM_ID, { matchRemainingMs: MATCH_ENDING_WARNING_MS }));
+        wait(3 * 60_000);
+        expect(matchEndingLines()).toEqual([BATTLE_TEXT.matchEnding(7)]);
+        expect(announcement()?.textContent.trim()).toBe(BATTLE_TEXT.matchEnding(10));
+
+        // A snapshot re-syncs the count without a new announcement.
+        receiveNow(battleSnapshot(ROOM_ID, { matchRemainingMs: 5 * 60_000 }));
+        expect(matchEndingLines()).toEqual([BATTLE_TEXT.matchEnding(5)]);
+        expect(announcement()?.textContent.trim()).toBe(BATTLE_TEXT.matchEnding(10));
+
+        wait(4 * 60_000 + COUNTDOWN_TICK_MS);
+        expect(matchEndingLines()).toEqual([BATTLE_TEXT.matchEndingLastMinute]);
+        expect(announcement()?.textContent.trim()).toBe(BATTLE_TEXT.matchEndingLastMinute);
+      });
+
+      it('announces the minutes left at once after a reload inside the last 10 minutes', () => {
+        receiveNow(battleSnapshot(ROOM_ID, { matchRemainingMs: 4 * 60_000 }));
+        expect(announcement()?.textContent.trim()).toBe(BATTLE_TEXT.matchEnding(4));
       });
 
       it('keeps counting down while the match is paused, so the warning appears with the turn held still', () => {
@@ -1269,6 +1295,7 @@ describe('Battle', () => {
         receiveNow(gameOverSnapshot(ROOM_ID, { reason: GAME_OVER_REASONS.TIME_LIMIT }));
 
         expect(matchEndingLines()).toEqual([]);
+        expect(announcement()?.textContent.trim()).toBe('');
       });
     });
 

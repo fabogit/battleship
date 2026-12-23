@@ -23,11 +23,12 @@
       <p>{{ warning }}</p>
     }
   </div>
-  <div class="match-ending" aria-live="polite">
+  <div class="match-ending">
     @if (matchEndingWarning(); as warning) {
       <p>{{ warning }}</p>
     }
   </div>
+  <p class="visually-hidden" aria-live="polite">{{ matchEndingAnnouncement() }}</p>
   @if (gameOver()) {
     <p>{{ text.revealed(opponentNickname()) }}</p>
     <app-rematch-controls />
