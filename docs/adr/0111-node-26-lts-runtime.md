@@ -34,3 +34,4 @@ Why now: Angular 22 declares `^22.22.3 || ^24.15.0 || >=26.0.0` for `@angular/bu
 - Spec: [Deployment](../deployment.md) · [Overview](../overview.md)
 - Related: [ADR-0019](0019-backend-deploy.md) (backend deploy) · [ADR-0020](0020-delivery.md) (delivery)
 - Issues: [#143](https://github.com/fabogit/battleship/issues/143) · [#110](https://github.com/fabogit/battleship/issues/110) (library refresh)
+- Amended on 2026-12-27: the root `engines.node` floor moves to `>=26.15.1 <27.0.0`, Cloudflare Pages `NODE_VERSION` to `26.15.1`, and `@types/node` to `^26.6.12` to require the V8 `JSON.parse()` fix (CVE-2026-143945); `.nvmrc` stays on `26`, and CI sets `check-latest: true` in `actions/setup-node` so a stale runner toolcache does not pin jobs below the floor.
