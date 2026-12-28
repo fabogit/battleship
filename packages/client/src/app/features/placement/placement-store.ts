@@ -57,7 +57,7 @@ export type PlacementFeedback =
   | {
       /** A ship was selected. */
       readonly kind: typeof PLACEMENT_FEEDBACK.SELECTED;
-      /** The ship. */
+      /** The selected vessel type. */
       readonly ship: ShipType;
       /** The direction it extends in, or will once placed from the dock. */
       readonly orientation: Orientation;
@@ -73,7 +73,7 @@ export type PlacementFeedback =
   | {
       /** A ship went back to the dock. */
       readonly kind: typeof PLACEMENT_FEEDBACK.REMOVED;
-      /** The ship. */
+      /** The vessel returned to the dock. */
       readonly ship: ShipType;
     }
   | {

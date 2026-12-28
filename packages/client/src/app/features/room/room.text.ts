@@ -16,7 +16,7 @@ export interface ClosedRoomTimes {
 
 /** What the room page says about a seat the server refused (`SESSION_INVALID`), for one `SeatLoss`. */
 export interface SeatLossText {
-  /** The heading. */
+  /** The title shown above the refusal explanation. */
   readonly heading: string;
   /**
    * What happened and what the player can do.
