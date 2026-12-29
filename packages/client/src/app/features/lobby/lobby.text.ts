@@ -22,7 +22,7 @@ export interface LobbyText {
   /**
    * What to do with the link, and how long the room waits for it to be used (ADR-0096).
    * @param minutes `WAITING_TTL_MS` in minutes.
-   * @returns The instructions.
+   * @returns The waiting-screen guidance sentence.
    */
   readonly instructions: (minutes: number) => string;
   /** The label of the field holding the link. */

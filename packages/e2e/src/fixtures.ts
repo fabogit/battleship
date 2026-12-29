@@ -20,9 +20,9 @@ export interface JourneyFixtures {
   /**
    * Opens a new player in a browser context of their own, with one blank page. Every page and console error in that
    * context is recorded, and the journey fails at its end if there was any.
-   * @param nickname The player's nickname.
+   * @param nickname The display name entered on the home screen.
    * @param options Context options on top of the project's, e.g. a viewport, touch or a color scheme.
-   * @returns The player.
+   * @returns The isolated browser context and blank page handle.
    */
   readonly openPlayer: (nickname: string, options?: BrowserContextOptions) => Promise<Player>;
   /**

@@ -34,7 +34,7 @@ export interface SurrenderPromptText {
   readonly heading: string;
   /**
    * What surrendering does.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly intro: (nickname: string) => string;
@@ -69,7 +69,7 @@ export interface RematchText {
   readonly mine: (choice: RecordedRematchChoice | null) => string;
   /**
    * The opponent's choice so far.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @param choice What the snapshot holds; `null` before they choose.
    * @returns The sentence.
    */
@@ -78,7 +78,7 @@ export interface RematchText {
   readonly changeWins: string;
   /**
    * While the opponent is disconnected: the rematch waits for both seats (ADR-0124).
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly waitsForReturn: (nickname: string) => string;
@@ -106,7 +106,7 @@ export interface BattleText {
   readonly myTurn: string;
   /**
    * The heading during the opponent's turn.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The heading.
    */
   readonly opponentTurn: (nickname: string) => string;
@@ -114,7 +114,7 @@ export interface BattleText {
   readonly myTurnHint: string;
   /**
    * Under the heading during the opponent's turn.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly opponentTurnHint: (nickname: string) => string;
@@ -126,7 +126,7 @@ export interface BattleText {
   readonly mySalvoTurnHint: (count: number) => string;
   /**
    * Under the heading during the opponent's turn when it fires more than one target (ADR-0121).
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @param count The turn's shot allowance, at least 2.
    * @returns The sentence.
    */
@@ -157,7 +157,7 @@ export interface BattleText {
   readonly mySalvoDraftedTimeLow: string;
   /**
    * In place of the hint during the opponent's turn once its time runs low (ADR-0108).
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly opponentTimeLow: (nickname: string) => string;
@@ -173,7 +173,7 @@ export interface BattleText {
   /**
    * Under the heading once a round is a tie.
    * @param face The face both dice show.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly diceTie: (face: number, nickname: string) => string;
@@ -181,7 +181,7 @@ export interface BattleText {
    * Under the heading once the last round shows who starts.
    * @param myFace The player's die.
    * @param theirFace The opponent's die.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @param isMine Whether the player starts.
    * @returns The sentence.
    */
@@ -189,7 +189,7 @@ export interface BattleText {
   /**
    * In place of the hint while the first turn's timer waits for the dice animation, on a client that did not see the
    * roll, as after a reload (ADR-0106).
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @param isMine Whether the player starts.
    * @returns The sentence.
    */
@@ -202,7 +202,7 @@ export interface BattleText {
   readonly myAfk: (left: number) => string;
   /**
    * While the opponent has let turns run out in a row (ADR-0109).
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @param left Timeouts in a row left before they lose: `MAX_CONSECUTIVE_AFK_TURNS − afkCount.opponent`, at least 1.
    * @returns The sentence.
    */
@@ -267,7 +267,7 @@ export interface BattleText {
    * @param cell The cell's name.
    * @param outcome What the shot found.
    * @param sunkShip The name of the ship it sank, or `null`.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly myShot: (cell: string, outcome: ShotOutcome, sunkShip: string | null, nickname: string) => string;
@@ -276,7 +276,7 @@ export interface BattleText {
    * @param cell The cell's name.
    * @param outcome What the shot found.
    * @param sunkShip The name of the player's ship it sank, or `null`.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly opponentShot: (cell: string, outcome: ShotOutcome, sunkShip: string | null, nickname: string) => string;
@@ -286,7 +286,7 @@ export interface BattleText {
    * @param cell The cell's name.
    * @param outcome What the shot found.
    * @param sunkShip The name of the ship it sank, or `null`.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly myAutoShot: (cell: string, outcome: ShotOutcome, sunkShip: string | null, nickname: string) => string;
@@ -296,7 +296,7 @@ export interface BattleText {
    * @param cell The cell's name.
    * @param outcome What the shot found.
    * @param sunkShip The name of the player's ship it sank, or `null`.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly opponentAutoShot: (cell: string, outcome: ShotOutcome, sunkShip: string | null, nickname: string) => string;
@@ -304,7 +304,7 @@ export interface BattleText {
   readonly myFireAgain: string;
   /**
    * After a shot of the opponent's that keeps their turn: an extra turn on a hit (ADR-0121).
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly opponentFiresAgain: (nickname: string) => string;
@@ -316,7 +316,7 @@ export interface BattleText {
   readonly mySalvo: (count: number) => string;
   /**
    * Opens the message of the opponent's turn with several targets (ADR-0121).
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @param count How many targets it fired.
    * @returns The words before the results, without a stop.
    */
@@ -330,7 +330,7 @@ export interface BattleText {
   readonly myAutoSalvo: (count: number) => string;
   /**
    * Opens the message of the opponent's turn with several targets, fired for them when their time ran out (ADR-0121).
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @param count How many targets it fired.
    * @returns The words before the results, without a stop.
    */
@@ -352,14 +352,14 @@ export interface BattleText {
   /**
    * The opponent's ships a turn of the player's with several targets sank.
    * @param ships Their names, joined.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly mySinks: (ships: string, nickname: string) => string;
   /**
    * The player's ships a turn of the opponent's with several targets sank.
    * @param ships Their names, joined.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly opponentSinks: (ships: string, nickname: string) => string;
@@ -371,7 +371,7 @@ export interface BattleText {
   readonly myAllowance: (count: number) => string;
   /**
    * In salvo mode, after the player sank a ship of the opponent's: the opponent's allowance from now on (ADR-0121).
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @param count The new allowance.
    * @returns The sentence.
    */
@@ -397,7 +397,7 @@ export interface BattleText {
   readonly reasons: Readonly<Record<GameOverReason, (nickname: string, result: MatchResult) => string>>;
   /**
    * At game over, about the tracking board.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly revealed: (nickname: string) => string;
@@ -631,7 +631,7 @@ export const BATTLE_TEXT: BattleText = {
 /**
  * Words the last tap or fired turn, for the view's live region.
  * @param feedback What happened.
- * @param nickname The opponent's nickname.
+ * @param nickname The other player's display name.
  * @param text The words to use.
  * @returns The message; one for the whole turn, however many targets it fired (ADR-0121).
  */
@@ -657,7 +657,7 @@ export function battleFeedbackMessage(
  * Words a fired turn (ADR-0121): the single-shot sentence for one target, else one message for all of them, the extra
  * turn on a hit (ADR-0121) and, in salvo mode, the next allowance after a sunk ship.
  * @param feedback What `SHOT_RESOLVED` and the `STATE` after it told.
- * @param nickname The opponent's nickname.
+ * @param nickname The other player's display name.
  * @param text The words to use.
  * @returns The sentences, joined.
  */
@@ -703,7 +703,7 @@ function firedTurnMessage(
  * Words a turn with several targets in one message (ADR-0121): who fired how many, the hits and the misses in firing
  * order, then the ships sunk.
  * @param feedback What `SHOT_RESOLVED` and the `STATE` after it told; two targets or more.
- * @param nickname The opponent's nickname.
+ * @param nickname The other player's display name.
  * @param text The words to use.
  * @returns The summary, and the ships sunk when there are any.
  */

@@ -5,7 +5,7 @@ export interface NicknameFormText {
   /**
    * The hint under the field.
    * @param maxLength The longest nickname, `NICKNAME_MAX_LENGTH`.
-   * @returns The hint.
+   * @returns The length-limit helper text.
    */
   readonly hint: (maxLength: number) => string;
   /** Shown once a submit found the field empty or blank. */

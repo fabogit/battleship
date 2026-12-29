@@ -42,13 +42,13 @@ export interface PlacementText {
   readonly timeLow: string;
   /**
    * While the opponent's fleet is not locked.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly opponentPlacing: (nickname: string) => string;
   /**
    * Once the opponent's fleet is locked.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly opponentReady: (nickname: string) => string;

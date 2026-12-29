@@ -93,13 +93,13 @@ export interface RulesText {
   readonly youConfirmAgain: string;
   /**
    * After an edit that cleared the opponent's confirmation.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly opponentConfirmsAgain: (nickname: string) => string;
   /**
    * After the opponent confirmed the version on screen.
-   * @param nickname The opponent's nickname.
+   * @param nickname The other player's display name.
    * @returns The sentence.
    */
   readonly opponentConfirmed: (nickname: string) => string;
